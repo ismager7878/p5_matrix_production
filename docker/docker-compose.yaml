@@ -1,0 +1,61 @@
+services:
+  flextrix_prod:
+    container_name: flextrix
+    cap_add:
+      - NET_ADMIN
+      - SYS_ADMIN
+    devices:
+      - /dev/net/tun
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: prod
+    image: flextrix:latest
+    privileged: true
+    group_add:
+      - dialout
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - ROS_DOMAIN_ID=50
+      - RMW_IMPLEMENTATION=rmw_zenoh_cpp
+      - QT_X11_NO_MITSHM=1
+      - CAN_INTERFACE=can0
+      - SHELL=/bin/bash
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      # - ../:/home/ws
+      - /dev:/dev
+    stdin_open: true
+    tty: true
+
+  flextrix_dev:
+    container_name: flextrix_dev
+    cap_add:
+      - NET_ADMIN
+      - SYS_ADMIN
+    devices:
+      - /dev/net/tun
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: dev
+    image: flextrix_dev:latest
+    privileged: true
+    group_add:
+      - dialout
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - ROS_DOMAIN_ID=50
+      - RMW_IMPLEMENTATION=rmw_zenoh_cpp
+      - DISPLAY=${DISPLAY}
+      - QT_X11_NO_MITSHM=1
+      - CAN_INTERFACE=can0
+      - SHELL=/bin/bash
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - ../:/home/ws
+      - /dev:/dev
+    stdin_open: true
+    tty: true
