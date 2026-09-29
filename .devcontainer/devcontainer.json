@@ -1,0 +1,20 @@
+{
+    "dockerComposeFile": "../docker/docker-compose.yaml",
+    "remoteUser": "rosdev",
+    "service": "flextrix_dev",
+    "workspaceFolder": "/home/ws",
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "ms-vscode.cpptools-extension-pack",
+                "Ranch-Hand-Robotics.rde-pack",
+                "ms-python.vscode-pylance",
+                "ms-python.python",
+                "ms-python.debugpy",
+                "ms-python.vscode-python-envs",
+                "GitHub.copilot-chat",
+                "jeff-hykin.better-cpp-syntax"
+            ]
+        }
+    }
+}

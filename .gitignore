@@ -1,0 +1,12 @@
+# ROS 2 build and install artifacts
+build/
+install/
+log/
+
+*/__pycache__/
+
+*/.vscode/
+
+.vscode/
+
+entry_build.log

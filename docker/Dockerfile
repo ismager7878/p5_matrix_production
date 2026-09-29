@@ -97,14 +97,14 @@ FROM base AS prod
 COPY docker/entrypoints/gungnir.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
+# Clean up
+RUN rm -rf /var/lib/apt/lists/*
+
 # Switch to non-root user
 USER $USERNAME
 
 # Set working directory
 WORKDIR /home/ws
-
-# Clean up
-RUN rm -rf /var/lib/apt/lists/*
 
 RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && \
                   colcon build"
