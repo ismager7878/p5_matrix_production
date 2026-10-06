@@ -43,9 +43,11 @@
   </PMCIPConfig>
  </sys>
  <mm>
-  <max_mover>2</max_mover>
+  <max_mover>4</max_mover>
   <detection_type>-1</detection_type>
   <mover_type>
+   <value>0</value>
+   <value>0</value>
    <value>0</value>
    <value>0</value>
   </mover_type>
@@ -53,10 +55,14 @@
    <x>
     <value>0.120000</value>
     <value>0.120000</value>
+    <value>0.120000</value>
+    <value>0.120000</value>
    </x>
    <y>
     <value>0.120000</value>
     <value>0.360000</value>
+    <value>0.600000</value>
+    <value>0.840000</value>
    </y>
   </home>
  </mm>
@@ -96,9 +102,9 @@
  <flw>
   <layout>
    <mcol>3</mcol>
-   <mrow>6</mrow>
+   <mrow>4</mrow>
    <masterFlwID>1</masterFlwID>
-   <flwCount>14</flwCount>
+   <flwCount>12</flwCount>
    <mapping>
     <col>
      <value>0</value>
@@ -109,8 +115,6 @@
      <value>1</value>
      <value>1</value>
      <value>1</value>
-     <value>1</value>
-     <value>2</value>
      <value>2</value>
      <value>2</value>
      <value>2</value>
@@ -121,16 +125,14 @@
      <value>1</value>
      <value>2</value>
      <value>3</value>
-     <value>1</value>
-     <value>2</value>
-     <value>3</value>
-     <value>4</value>
-     <value>5</value>
      <value>0</value>
      <value>1</value>
      <value>2</value>
      <value>3</value>
-     <value>4</value>
+     <value>0</value>
+     <value>1</value>
+     <value>2</value>
+     <value>3</value>
     </row>
    </mapping>
   </layout>

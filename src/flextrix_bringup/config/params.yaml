@@ -1,0 +1,5 @@
+flextrix/mover_broadcaster:
+  ros__parameters:
+    broadcasting_freq: 10.0 #Hz
+
+  

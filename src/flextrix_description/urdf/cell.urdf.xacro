@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://wiki.ros.org/xacro" name="cell">
+
+  <!-- Import r6bot macro -->
+  <xacro:include filename="$(find flextrix_description)/urdf/acopos_table.urdf.xacro"/>
+
+  <!-- create link fixed to the "world" -->
+  <link name="world"/>
+
+  <xacro:acopos_table table_frame="world"/>
+
+
+
+</robot>

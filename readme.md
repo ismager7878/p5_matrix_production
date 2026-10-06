@@ -1,6 +1,6 @@
 ## Planar Motor Setup - Linux
 
-### Install Wine
+### Install Wine & Winetricks
 
 #### Ubuntu
 
@@ -11,14 +11,21 @@ $ sudo wget -NP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/ubunt
 
 $ sudo update
 $ sudo apt install --install-recommends winehq-stable
+$ sudo apt install winetricks
 ```
+
+#### Arch
+
+```bash
+$ sudo pacman -Sy wine winetricks
+```
+
 
 ### Setup Winetricks
 
 **NOTE:** During winetrick setups you'll receive installation popups like you would on windows. Follow the onscreen instructions when prompted.
 
 ```bash
-$ sudo apt install winetricks
 $ winetricks corefont
 #Wait for install and complete on screen instructions
 $ winetricks dotnet472
