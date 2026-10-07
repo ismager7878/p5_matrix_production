@@ -24,7 +24,7 @@ services:
       - PMC_IP_ADDRESS=0.0.0.0
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
-      # - ../:/home/ws
+      # - ../src:/home/ws/src
       - /dev:/dev
     stdin_open: true
     tty: true
@@ -54,7 +54,7 @@ services:
       - PMC_IP_ADDRESS=127.0.0.1
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
-      - ../:/home/ws
+      - ../src:/home/ws/src
       - /dev:/dev
     stdin_open: true
     tty: true
