@@ -1,9 +1,3 @@
-#   ________                            .__         #
-#  /  _____/ __ __  ____    ____   ____ |__|______  #
-# /   \  ___|  |  \/    \  / ___\ /    \|  \_  __ \ #
-# \    \_\  \  |  /   |  \/ /_/  >   |  \  ||  | \/ #
-#  \______  /____/|___|  /\___  /|___|  /__||__|    #
-#         \/           \//_____/      \/            #
 FROM ros:jazzy AS base
 
 # Setup user
@@ -94,7 +88,7 @@ ENTRYPOINT ["/entrypoint.sh"]
 
 FROM base AS prod
 
-COPY docker/entrypoints/gungnir.sh /entrypoint.sh
+COPY docker/entrypoints/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 # Clean up
