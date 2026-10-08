@@ -47,11 +47,16 @@ RUN apt-get update && apt-get install -y ros-jazzy-rmw-zenoh-cpp
 # Other ROS packages
 RUN apt-get update && apt-get install -y \
   ros-jazzy-xacro \
-  ros-jazzy-rviz2 \
+  ros-jazzy-rviz2
+
+# ROS packages for KUKA robot
+RUN apt-get update && apt-get install -y \
   ros-jazzy-backward-ros\
   ros-jazzy-ros2-control \
   ros-jazzy-ros2-controllers\
-  ros-jazzy-tinyxml-vendor
+  ros-jazzy-tinyxml-vendor\
+  ros-jazzy-moveit\
+  ros-jazzy-pymoveit2
    
 
 

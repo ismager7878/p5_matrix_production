@@ -54,11 +54,6 @@ def generate_launch_description():
 
     robot_description = {"robot_description": robot_description_content}
 
-    joint_state_publisher_node = Node(
-        package="joint_state_publisher_gui",
-        executable="joint_state_publisher_gui",
-    )
-
     robot_state_publisher_node = Node(
         package="robot_state_publisher",
         executable="robot_state_publisher",
@@ -78,6 +73,6 @@ def generate_launch_description():
         arguments=["-d", rviz_config_file],
     )
 
-    nodes = [joint_state_publisher_node, robot_state_publisher_node, rviz_node]
+    nodes = [robot_state_publisher_node, rviz_node]
 
     return LaunchDescription(declared_arguments + nodes)
