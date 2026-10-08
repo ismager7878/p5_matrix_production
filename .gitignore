@@ -10,3 +10,7 @@ log/
 .vscode/
 
 entry_build.log
+
+
+## Node.js dependencies
+node_modules/
