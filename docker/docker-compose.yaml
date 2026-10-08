@@ -55,6 +55,11 @@ services:
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
       - ../src:/home/ws/src
+      - ../docker:/home/ws/docker
+      - ../.git:/home/ws/.git
+      - ../.gitignore:/home/ws/.gitignore
+      - ../.devcontainer:/home/ws/.devcontainer
+      - ../readme.md:/home/ws/readme.md
       - /dev:/dev
     stdin_open: true
     tty: true
