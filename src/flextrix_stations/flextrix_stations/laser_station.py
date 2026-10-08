@@ -4,7 +4,6 @@ import rclpy
 from rclpy.node import Node
 from std_msgs.msg import String
 
-
 class PythonNode(Node):
     """Publish a periodic message from Python."""
 

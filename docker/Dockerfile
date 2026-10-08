@@ -49,6 +49,10 @@ RUN apt-get update && apt-get install -y \
   ros-jazzy-xacro \
   ros-jazzy-rviz2 
 
+# Install python packages
+RUN pip3 install --break-system-packages \
+  fastapi 
+
 
 RUN curl 'https://docs.planarmotor.com/__attachments/a_5c1f0de298dead946b17fa2a02944adde6c35638bec1b666ee1b2e5097113c99/pmclib-117.15.01-py3.zip?cb=62e2837c13837f91e7a42b6cb1044ded' -o pmclib.zip \
   && mkdir pmclib \
