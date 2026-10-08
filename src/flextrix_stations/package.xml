@@ -1,9 +1,9 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>flextrix_dual_nodes</name>
+  <name>flextrix_stations</name>
   <version>0.0.0</version>
-  <description>Example ROS 2 package containing both Python and C++ nodes.</description>
+  <description>Package for managing flextrix stations.</description>
   <maintainer email="ao.barbre@gmail.com">rosdev</maintainer>
   <license>Apache-2.0</license>
 

@@ -7,8 +7,8 @@ class PythonNode(Node):
     """Publish a periodic message from Python."""
 
     def __init__(self) -> None:
-        super().__init__('python_node')
-        self.publisher = self.create_publisher(String, 'python_chatter', 10)
+        super().__init__('laser_station')
+        self.publisher = self.create_publisher(String, 'laser_chatter', 10)
         self.timer = self.create_timer(1.0, self.publish_message)
 
     def publish_message(self) -> None:
