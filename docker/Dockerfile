@@ -47,7 +47,12 @@ RUN apt-get update && apt-get install -y ros-jazzy-rmw-zenoh-cpp
 # Other ROS packages
 RUN apt-get update && apt-get install -y \
   ros-jazzy-xacro \
-  ros-jazzy-rviz2 
+  ros-jazzy-rviz2 \
+  ros-jazzy-backward-ros\
+  ros-jazzy-ros2-control \
+  ros-jazzy-ros2-controllers\
+  ros-jazzy-tinyxml-vendor
+   
 
 
 RUN curl 'https://docs.planarmotor.com/__attachments/a_5c1f0de298dead946b17fa2a02944adde6c35638bec1b666ee1b2e5097113c99/pmclib-117.15.01-py3.zip?cb=62e2837c13837f91e7a42b6cb1044ded' -o pmclib.zip \
