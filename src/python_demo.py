@@ -10,12 +10,12 @@ class StartingUp:
         pass
 
     @staticmethod
-    def run_start_up_routine(expected_xbot_count = 0) -> bool:
+    def run_start_up_routine(expected_xbot_count = 0, withMasterShip = True) -> bool:
         # connect to PMC
         print("Connecting to Planar Motor Controller....")
 
-        # is_connected = pmc.auto_search_and_connect_to_pmc() # this will automatically search and connect to the PMC
-        is_connected = pmc.connect_to_specific_pmc("192.168.10.99") # this will connect to a PMC at the specified IP address
+        is_connected = pmc.auto_search_and_connect_to_pmc() # this will automatically search and connect to the PMC
+        #is_connected = pmc.connect_to_specific_pmc("192.168.100.230") # this will connect to a PMC at the specified IP address
 
         if not(is_connected):
             print("Failed to connect to Planar Motor Controller")
@@ -23,9 +23,11 @@ class StartingUp:
 
         # Gain mastership
         # attempt to gain mastership of the system. Only 1 program will have mastership of the system at once
-        print("Gaining mastership....")
-        pmc.gain_mastership()
-
+        if withMasterShip:
+            print("Gaining Mastership of the system...")
+            pmc.gain_mastership()
+            print("Mastership gained!")
+        
         # check PMC status
         pmc_stat = pmc.get_pmc_status()
         # if the pmc is not in operation state, then we run the following code to bring it into the operation state
@@ -147,6 +149,7 @@ class StartingUp:
 
         # all parts passed, return success
         return True
+    
 
 class CirculatingOneXBOT:
     def __int__(self):
@@ -1315,7 +1318,8 @@ class StereotypeExample:
         # Payload's size
         print(f"Payload's dimension: +x = {stereotype_read_rtn.stereotype_data.payload_positive_xm_from_xbot_center} m, =x = {stereotype_read_rtn.stereotype_data.payload_negative_xm_from_xbot_center} m, +y = {stereotype_read_rtn.stereotype_data.payload_positive_ym_from_xbot_center} m, -y = {stereotype_read_rtn.stereotype_data.payload_negative_ym_from_xbot_center} m")
 
-        # Assign stereotype
+        # Assign stereotypean assign the defined stereotype to a certain mover
+        # Use command: assign_stereotype_to_move
         # Now we can assign the defined stereotype to a certain mover
         # Use command: assign_stereotype_to_mover
         # Command Parameters:

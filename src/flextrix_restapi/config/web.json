@@ -1,0 +1,8 @@
+{
+  "port": 9000,
+  "http": { "port": 9001 },
+  "expose": {
+    "publish": { "/topic": "std_msgs/msg/String" },
+    "subscribe": { "/response_topic": "std_msgs/msg/String" }
+  }
+}
