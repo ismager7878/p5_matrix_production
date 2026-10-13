@@ -4,6 +4,7 @@ FROM ros:jazzy AS base
 ARG USERNAME=rosdev
 ARG USER_UID=1000
 ARG USER_GID=${USER_UID}
+ARG ROS_DISTRO=jazzy
 
 #####################################
 ##### Create user               #####
@@ -38,6 +39,14 @@ RUN apt-get update && apt-get install -y \
   mono-devel \
   libmono-cil-dev
 
+# Install Node.js (LTS). rclnodejs requires Node >= 20.20.2, and its install
+# script require()s an ESM file from lib/, which needs Node >= 22.12 to work
+# without a flag. Ubuntu's apt "npm" package pulls a much older bundled
+# Node (18.x on noble), which is too old on both counts, so install from
+# NodeSource instead.
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+  && apt-get install -y nodejs
+
 # Install Interfaces
 RUN apt-get update && apt-get install -y python3-pip
 
@@ -69,13 +78,20 @@ RUN curl 'https://docs.planarmotor.com/__attachments/a_5c1f0de298dead946b17fa2a0
   && cd .. \
   && rm -rf pmclib
 
+# Install rclnodejs
+WORKDIR /home/ws
+
+RUN npm install rclnodejs
+RUN chmod -R 777 /home/ws/node_modules
+RUN chmod -R 777 /home/ws/package.json
+RUN chmod -R 777 /home/ws/package-lock.json
 
 #####################################
 ##### Copy and set up workspace #####
 #####################################
 
 # Create workspace directory
-RUN mkdir -p /home/ws && chown $USERNAME:$USERNAME /home/ws
+RUN mkdir -p /home/ws && chown -R $USERNAME:$USERNAME /home/ws
 
 COPY src/ /home/ws/src
 
