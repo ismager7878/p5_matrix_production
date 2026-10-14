@@ -10,8 +10,14 @@ int8 PMC_DEACTIVATING = 7
 int8 PMC_ERRORHANDLING = 8
 int8 PMC_ERROR = 9
 
+std_msgs/Header header
+
 int8 status
 int16 xbot_count
+
+
+
+
 
 
 

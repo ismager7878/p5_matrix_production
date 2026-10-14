@@ -15,6 +15,8 @@ find_package(geometry_msgs REQUIRED)
 set(msg_files
   "msg/PmcStatus.msg"
   "msg/XbotStatus.msg"
+  "msg/XbotStatusArray.msg"
+  "msg/Station.msg"
 )
 
 set(srv_files
