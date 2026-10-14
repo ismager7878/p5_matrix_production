@@ -18,14 +18,12 @@ class RobotMover(Node):
     def __init__(self):
         super().__init__("robot_mover")
 
-        # Load job definitions
-        job_file = Path(
-            "src/flextrix_kuka/flextrix_kuka_stations/"
-            "station_files/job1.json"
-        )
+        # Predifined station moves
+        folder = Path("src/flextrix_kuka/flextrix_kuka_stations/station_files")
+        self.job1 = folder / "job1.json"
+        self.job2 = folder / "job2.json"
+        self.job3 = folder / "job3.json"
 
-        with job_file.open("r", encoding="utf-8") as file:
-            self.data = json.load(file)
 
         # Initialize MoveIt2
         self.moveit2 = MoveIt2(
@@ -41,6 +39,7 @@ class RobotMover(Node):
             base_link_name="base_link",
             end_effector_name="tool0",
             group_name="manipulator",
+            ignore_new_calls_while_executing = False,
         )
 
         # Allow action callbacks to coexist with MoveIt callbacks
@@ -54,36 +53,68 @@ class RobotMover(Node):
             callback_group=self.callback_group,
         )
 
-        self.get_logger().info(
-            "RobotMover action server ready"
-        )
+        self.get_logger().info("RobotMover action server ready")
+
 
     async def execute_callback(self, goal_handle):
+        
+        # Extra flair:
+        state = self.moveit2.query_state()  # Returns MoveIt2State
+
+
         job_name = goal_handle.request.job_name
 
         self.get_logger().info(
             f"Received job: {job_name}"
         )
 
-        # Validate job
-        if job_name not in self.data:
+        if job_name == "bottom_cover":
+            with self.job1.open("r", encoding="utf-8") as file:
+                                self.data = json.load(file)
+        elif job_name == "top_cover":
+            with self.job2.open("r", encoding="utf-8") as file:
+                                            self.data = json.load(file)
+        elif job_name == "remove_phone":
+            with self.job3.open("r", encoding="utf-8") as file:
+                                            self.data = json.load(file)
+    
+        else:
             goal_handle.abort()
-
+            
             result = ExecuteJob.Result()
             result.success = False
             result.message = f"Unknown job: {job_name}"
             return result
 
-        # Publish feedback
-        feedback = ExecuteJob.Feedback()
-        feedback.current_step = "Executing motion"
-        goal_handle.publish_feedback(feedback)
+        success = True
+        for move_name, move in moves:
+            feedback = ExecuteJob.Feedback()
+            feedback.current_step = f"Executing {move_name}"
+            goal_handle.publish_feedback(feedback)
 
-        # Retrieve joint configuration from JSON
-        pose = self.data[job_name]["pose"]
+            move_type = move["move_type"]
 
-        self.moveit2.move_to_configuration(pose)
-        success = self.moveit2.wait_until_executed()
+            if move_type == 1:
+                self.moveit2.max_acceleration = move["max_acceleration"]
+                self.moveit2.max_velocity = move["max_velocity"]
+                self.moveit2.move_to_configuration(move["pose"])
+            
+            elif move_type == 2:
+                self.moveit2.max_acceleration = move["max_acceleration"]
+                self.moveit2.max_velocity = move["max_velocity"]
+                self.moveit2.move_to_pose(
+                    position=move["position"],
+                    quat_xyzw=move["quat_xyzw"],
+                    cartesian=move["cartesian"],
+                )
+            
+            else:
+                success = False
+                break
+
+            success = self.moveit2.wait_until_executed()
+            if not success:
+                break
 
         result = ExecuteJob.Result()
         result.success = bool(success)
