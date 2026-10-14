@@ -78,7 +78,7 @@ es.addEventListener('message', (event) => {
 
 async function onXbotStatus(msg) {
   latest.xbots = msg.xbots.map((bot) => ({
-    id: bot.id,
+    id: bot.xbot_id,
     status: bot.status,
     position: bot.position.pose.position,
     updatedAt: Date.now(),
