@@ -1,65 +1,129 @@
-#include <Arduino.h>
+#include <Adafruit_NeoPixel.h>
 #include <ArduinoJson.h>
-#include <HTTPClient.h>
+#include <WebSocketsClient.h>
 #include <WiFi.h>
 
-const char* WIFI_SSID = "matrix_production";
-const char* WIFI_PASSWORD = "";
-const auto ESP32_IP = IPAddress(192, 168, 100, 200);
-const auto ESP32_SUBNET = IPAddress(255, 255, 255, 0);
-const auto ESP32_GATEWAY = IPAddress(192, 168, 100, 1);
+#define LED_PIN 8
+#define LED_COUNT 1
 
-const char* ROS_WEB_HOST = "192.168.100.250";
-const int ROS_WEB_PORT = 3000;
+const char* SSID = "TP-Link_285E";
+const char* PASS = "gruppe543";
+const char* SERVER = "192.168.0.103";
+const uint16_t WS_PORT = 9000;
 
-// REST endpoints exposed by rclnodejs/web
-const char* STATE_ENDPOINT = "/capability/publish/esp32_1_state";
-const char* COMMAND_ENDPOINT = "/capability/subscribe/esp32_1_command";
+const uint32_t PUB_PERIOD_US = 500000;
 
-const int LASER_PIN = 2;
+const char* WS_PATH = "/capability";
+bool wsReady = false;
 
-// Client for Server-Sent Events (SSE)
-WiFiClient sseClient;
+WebSocketsClient ws;
+Adafruit_NeoPixel strip(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
 
-bool connectSSE();
+// ACK Latency stats
+static uint32_t sentUs[32];
+static uint32_t pubSeq = 0, ackCnt = 0, ackSum = 0, ackMax = 0;
+
+static void ledToggle() {
+  static bool ledState = false;
+  ledState = !ledState;
+  strip.setPixelColor(0, ledState ? strip.Color(50, 0, 0) : 0);
+  strip.show();
+}
+
+static void handleFrame(const uint8_t* data, size_t len) {
+  static JsonDocument doc;
+  doc.clear();
+  if (deserializeJson(doc, data, len)) {
+    return;
+  }
+
+  if (doc["ok"].is<bool>()) {
+    if (doc["id"].is<uint32_t>()) {
+      uint32_t dt = micros() - sentUs[doc["id"].as<uint32_t>() % 32];
+      ackCnt++;
+      ackSum += dt;
+      if (dt > ackMax) ackMax = dt;
+    }
+    if (!doc["ok"].as<bool>()) {
+      Serial.printf("error: %s\n", doc["error"] | "?");
+    }
+    return;
+  }
+  if (strcmp(doc["event"] | "", "message") == 0) {
+    if (strcmp(doc["payload"]["data"] | "", "toggle") == 0) {
+      ledToggle();
+      return;
+    }
+    Serial.printf("unhandled frame: %.*s\n", (int)len, (const char*)data);
+  }
+}
+
+static void onWsEvent(WStype_t type, uint8_t* payload, size_t len) {
+  switch (type) {
+    case WStype_CONNECTED:
+      Serial.println("ws connected");
+      wsReady = true;
+      ws.sendTXT(
+          "{\"id\":\"sub\",\"kind\":\"subscribe\",\"capability\":\"/"
+          "response_topic\"}");
+      break;
+    case WStype_DISCONNECTED:
+      Serial.println("ws disconnected");
+      wsReady = false;
+      break;
+    case WStype_TEXT:
+      handleFrame(payload, len);
+      break;
+    default:
+      break;
+  }
+}
 
 void setup() {
   Serial.begin(115200);
-  if (!WiFi.config(ESP32_IP, ESP32_GATEWAY, ESP32_SUBNET)) {
-    while (true) {
-      Serial.println("Failed to configure WiFi");
-      delay(1000);
+  strip.begin();
+  strip.show();
+
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);  // before begin(): no modem sleep latency
+  WiFi.begin(SSID, PASS);
+  while (WiFi.status() != WL_CONNECTED) {
+    Serial.println("Connecting to Wifi...");
+    delay(200);
+  }
+  ws.begin(SERVER, WS_PORT, WS_PATH);
+  ws.onEvent(onWsEvent);
+  ws.setReconnectInterval(1000);
+  ws.enableHeartbeat(15000,3000,2);
+}
+
+void loop(){
+  ws.loop();
+
+  static uint32_t nextPubUs = micros();
+  static uint32_t lastStatMs = millis();
+
+  if (wsReady && (int32_t)(micros()-nextPubUs) >= 0){
+    char msg[128];
+    pubSeq++;
+    int n = snprintf(msg, sizeof msg,
+      "{\"id\":%u,\"kind\":\"publish\",\"capability\":\"/topic\","
+      "\"payload\":{\"data\":\"Hello from ESP32\"}}", (unsigned)pubSeq);
+    sentUs[pubSeq % 32] = micros();
+    ws.sendTXT(msg, n);
+
+    nextPubUs += PUB_PERIOD_US;
+    if ((int32_t)(micros() - nextPubUs) >= (int32_t)PUB_PERIOD_US){
+      nextPubUs = micros() + PUB_PERIOD_US;
     }
   }
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(1000);
-    Serial.println("Connecting to WiFi...");
+  if (millis() - lastStatMs >= 1000){
+    lastStatMs = millis();
+    if (ackCnt){
+      Serial.printf("ack: n=%u avg=%uus max=%uus\n", ackCnt, ackSum / ackCnt, ackMax);
+      ackCnt = ackSum = ackMax = 0;
+    }
   }
-
-  Serial.println("Connected to WiFi");
-  connectSSE();
-}
-
-void loop() {
-  // put your main code here, to run repeatedly:
-}
-
-bool connectSSE() {
-  Serial.println("Connecting to SSE...");
-
-  if (!sseClient.connect(ROS_WEB_HOST, ROS_WEB_PORT)) {
-    Serial.println("SSE connection failed");
-    return false;
-  }
-
-  sseClient.print(
-      String("GET ") + COMMAND_ENDPOINT + " HTTP/1.1\r\n" +
-      "Host: " + ROS_WEB_HOST + "\r\n" + "Accept: text/event-stream\r\n" +
-      "Cache-Control: no-cache\r\n" + "Connection: keep-alive\r\n" + "\r\n");
-
-  Serial.println("SSE connection established");
-
-  return true;
+  delay(1);
 }

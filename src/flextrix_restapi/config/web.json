@@ -1,8 +1,15 @@
 {
   "port": 9000,
-  "http": { "port": 9001 },
+  "http": {
+    "port": 9001,
+    "sse": true
+  },
   "expose": {
-    "publish": { "/topic": "std_msgs/msg/String" },
-    "subscribe": { "/response_topic": "std_msgs/msg/String" }
+    "publish": {
+      "/topic": "std_msgs/msg/String"
+    },
+    "subscribe": {
+      "/response_topic": "std_msgs/msg/String"
+    }
   }
 }
