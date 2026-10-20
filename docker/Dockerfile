@@ -56,7 +56,16 @@ RUN apt-get update && apt-get install -y ros-jazzy-rmw-zenoh-cpp
 # Other ROS packages
 RUN apt-get update && apt-get install -y \
   ros-jazzy-xacro \
-  ros-jazzy-rviz2 
+  ros-jazzy-rviz2 \
+  ros-jazzy-rqt*
+
+# Define ROS environment variables
+ENV ROS_DISTRO=jazzy
+ENV AMENT_PREFIX_PATH=/opt/ros/jazzy
+ENV LD_LIBRARY_PATH=/opt/ros/jazzy/lib
+ENV PYTHONPATH=/opt/ros/jazzy/lib/python3.12/site-packages
+ENV PATH=/opt/ros/jazzy/bin:$PATH
+
 
 # Install python packages
 RUN pip3 install --break-system-packages \
