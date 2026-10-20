@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Flextrix table</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="tablebar">
+    <div class="tablebar-id">
+      <h1>Flextrix table</h1>
+      <p class="tablebar-sub" id="table-meta">Waiting for data&hellip;</p>
+    </div>
+    <div class="tablebar-status" id="table-status">
+      <span class="dot" id="table-dot"></span>
+      <span id="table-status-label">No signal</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="fleet" id="fleet">
+      <p class="empty" id="fleet-empty">No xbots detected yet.</p>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
