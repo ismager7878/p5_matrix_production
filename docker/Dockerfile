@@ -84,7 +84,8 @@ RUN curl 'https://docs.planarmotor.com/__attachments/a_5c1f0de298dead946b17fa2a0
 # Install rclnodejs
 WORKDIR /home/ws
 
-RUN npm install rclnodejs
+COPY package.json package-lock.json /home/ws/
+RUN npm ci
 RUN chmod -R 777 /home/ws/node_modules
 RUN chmod -R 777 /home/ws/package.json
 RUN chmod -R 777 /home/ws/package-lock.json
