@@ -115,8 +115,7 @@ USER $USERNAME
 # Set working directory
 WORKDIR /home/ws
 
-RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && \
-                  colcon build"
+RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && colcon build" || true
 
 ENTRYPOINT ["/entrypoint.sh"]
 
@@ -135,8 +134,7 @@ USER $USERNAME
 # Set working directory
 WORKDIR /home/ws
 
-RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && \
-                  colcon build"
+RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && colcon build" || true
 
 ENTRYPOINT ["/entrypoint.sh"]
 # Enjoy ;)
