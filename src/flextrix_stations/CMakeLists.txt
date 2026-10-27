@@ -18,8 +18,8 @@ find_package(std_msgs REQUIRED)
 install(
   PROGRAMS
     ${PROJECT_NAME}/laser_station.py
+    ${PROJECT_NAME}/station_manager_node.py
   DESTINATION lib/${PROJECT_NAME}
-  RENAME laser_station
 )
 
 install(

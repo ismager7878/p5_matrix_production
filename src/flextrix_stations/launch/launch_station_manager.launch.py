@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-
 from launch import LaunchDescription
 from launch_ros.actions import Node
 
@@ -9,8 +7,8 @@ def generate_launch_description() -> LaunchDescription:
         [
             Node(
                 package='flextrix_stations',
-                executable='laser_station',
-                name='laser_station',
+                executable='station_manager_node.py',
+                name='station_manager',
                 output='screen',
             ),
         ]
