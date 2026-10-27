@@ -6,6 +6,7 @@
 #define LED_PIN 8
 #define LED_COUNT 1
 
+const char* stationID = "a4013266-0248-4881-b0a2-dae3b7a99bff";
 const char* SSID = "TP-Link_285E";
 const char* PASS = "gruppe543";
 const char* SERVER = "192.168.0.103";
@@ -18,10 +19,30 @@ bool wsReady = false;
 
 WebSocketsClient ws;
 Adafruit_NeoPixel strip(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
+JsonDocument status_msg;
 
 // ACK Latency stats
 static uint32_t sentUs[32];
 static uint32_t pubSeq = 0, ackCnt = 0, ackSum = 0, ackMax = 0;
+
+
+static void constructStatusMsg(JsonDocument &doc) {
+  doc["stamp"]["sec"] = 0;
+  doc["stamp"]["nanosec"] = 0;
+  doc["station_identifier"] = stationID;
+
+  JsonArray operations = doc["supported_operations"].to<JsonArray>();
+  for (int i=0; i<10; i++) {
+    operations.add(i);
+  }
+  JsonArray signals = doc["signals"].to<JsonArray>();
+  for (int i=0; i<20; i++) {
+    JsonObject signal = signals.add().to<JsonObject>();
+    signal["name"] = "signal1";
+    signal["direction"] = 0;
+    signal["type"] = 0;
+  }
+}
 
 static void ledToggle() {
   static bool ledState = false;
@@ -83,7 +104,7 @@ void setup() {
   Serial.begin(115200);
   strip.begin();
   strip.show();
-
+  constructStatusMsg(status_msg);
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);  // before begin(): no modem sleep latency
   WiFi.begin(SSID, PASS);
@@ -94,34 +115,36 @@ void setup() {
   ws.begin(SERVER, WS_PORT, WS_PATH);
   ws.onEvent(onWsEvent);
   ws.setReconnectInterval(1000);
-  ws.enableHeartbeat(15000,3000,2);
+  ws.enableHeartbeat(15000, 3000, 2);
 }
 
-void loop(){
+void loop() {
   ws.loop();
 
   static uint32_t nextPubUs = micros();
   static uint32_t lastStatMs = millis();
 
-  if (wsReady && (int32_t)(micros()-nextPubUs) >= 0){
-    char msg[128];
+  // Publish status message every PUB_PERIOD_US microseconds
+  if (wsReady && (int32_t)(micros() - nextPubUs) >= 0) {
+    char payload[1024];
     pubSeq++;
-    int n = snprintf(msg, sizeof msg,
-      "{\"id\":%u,\"kind\":\"publish\",\"capability\":\"/topic\","
-      "\"payload\":{\"data\":\"Hello from ESP32\"}}", (unsigned)pubSeq);
+    size_t len = serializeJson(status_msg, payload, sizeof(payload));
     sentUs[pubSeq % 32] = micros();
-    ws.sendTXT(msg, n);
+    auto text = String("{\"id\":") + pubSeq + ",\"kind\":\"publish\",\"capability\":\"/topic\",\"payload\":" + String(payload, len) + "}";
+    auto res = ws.sendTXT(text);
+    Serial.printf("pub: seq=%u len=%u res=%d\n", pubSeq, len, res);
 
     nextPubUs += PUB_PERIOD_US;
-    if ((int32_t)(micros() - nextPubUs) >= (int32_t)PUB_PERIOD_US){
+    if ((int32_t)(micros() - nextPubUs) >= (int32_t)PUB_PERIOD_US) {
       nextPubUs = micros() + PUB_PERIOD_US;
     }
   }
 
-  if (millis() - lastStatMs >= 1000){
+  if (millis() - lastStatMs >= 1000) {
     lastStatMs = millis();
-    if (ackCnt){
-      Serial.printf("ack: n=%u avg=%uus max=%uus\n", ackCnt, ackSum / ackCnt, ackMax);
+    if (ackCnt) {
+      Serial.printf("ack: n=%u avg=%uus max=%uus\n", ackCnt, ackSum / ackCnt,
+                    ackMax);
       ackCnt = ackSum = ackMax = 0;
     }
   }
