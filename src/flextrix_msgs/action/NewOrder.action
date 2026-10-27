@@ -1,18 +1,18 @@
-int PLANNING = 1
-int EXECUTING = 2
-int FAILURE = -1
+int8 PLANNING = 1
+int8 EXECUTING = 2
+int8 FAILURE = -1
 
 Order order
 ---
 
 bool succes
-int code
+int8 code
 string message
 
 ---
 
-int status
-int est_time
+int8 status
+int8 est_time
 
 Order[] queue
 Order[] processing

@@ -17,15 +17,23 @@ set(msg_files
   "msg/XbotStatus.msg"
   "msg/XbotStatusArray.msg"
   "msg/Station.msg"
+  "msg/Order.msg"
+  "msg/Phone.msg"
 )
 
 set(srv_files
   ## set srv files here
 )
 
+set(action_files
+  "action/ActivateStation.action"
+  "action/NewOrder.action"
+)
+
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   ${msg_files}
+  ${action_files}
   #${srv_files}
   DEPENDENCIES std_msgs geometry_msgs
 )

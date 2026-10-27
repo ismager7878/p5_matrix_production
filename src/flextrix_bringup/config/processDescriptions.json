@@ -1,0 +1,36 @@
+{
+    "processes": [
+        {
+            "index": 0,
+            "name": "Bottom Cover",
+            "precededBy": []
+
+        },
+        {
+            "index": 1,
+            "name": "Drilling Hole",
+            "precededBy": [0]
+        },
+        {
+            "index": 2,
+            "name": "Mount PCB",
+            "precededBy": [0]
+        },
+        {
+            "index": 3,
+            "name": "Mount Fuse",
+            "precededBy": [2]
+        },
+        {
+            "index": 4,
+            "name": "Top Cover",
+            "precededBy": [3, 1]
+        },
+        {
+            "index": 5,
+            "name": "Unload",
+            "precededBy": [4]
+        }
+
+    ]
+}
