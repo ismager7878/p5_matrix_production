@@ -1,0 +1,19 @@
+int PLANNING = 1
+int EXECUTING = 2
+int FAILURE = -1
+
+Order order
+---
+
+bool succes
+int code
+string message
+
+---
+
+int status
+int est_time
+
+Order[] queue
+Order[] processing
+Order[] finished
