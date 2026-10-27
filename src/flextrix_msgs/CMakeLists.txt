@@ -10,6 +10,9 @@ find_package(ament_cmake REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(rcl_interfaces REQUIRED)
+find_package(unique_identifier_msgs REQUIRED)
+find_package(action_msgs REQUIRED)
 
 #? For new interface
 set(msg_files
@@ -19,6 +22,8 @@ set(msg_files
   "msg/Station.msg"
   "msg/Order.msg"
   "msg/Phone.msg"
+  "msg/StationStatus.msg"
+  "msg/SignalDescriptor.msg"
 )
 
 set(srv_files
@@ -28,6 +33,7 @@ set(srv_files
 set(action_files
   "action/ActivateStation.action"
   "action/NewOrder.action"
+  "msg/StationProcess.action"
 )
 
 
@@ -35,7 +41,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   ${msg_files}
   ${action_files}
   #${srv_files}
-  DEPENDENCIES std_msgs geometry_msgs
+  ${action_files}
+  DEPENDENCIES std_msgs geometry_msgs rcl_interfaces unique_identifier_msgs action_msgs
 )
 
 ament_export_dependencies(rosidl_default_runtime)

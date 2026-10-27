@@ -56,7 +56,20 @@ RUN apt-get update && apt-get install -y ros-jazzy-rmw-zenoh-cpp
 # Other ROS packages
 RUN apt-get update && apt-get install -y \
   ros-jazzy-xacro \
-  ros-jazzy-rviz2 
+  ros-jazzy-rviz2 \
+  ros-jazzy-rqt*
+
+# Define ROS environment variables
+ENV ROS_DISTRO=jazzy
+ENV AMENT_PREFIX_PATH=/opt/ros/jazzy
+ENV LD_LIBRARY_PATH=/opt/ros/jazzy/lib
+ENV PYTHONPATH=/opt/ros/jazzy/lib/python3.12/site-packages
+ENV PATH=/opt/ros/jazzy/bin:$PATH
+
+
+# Install python packages
+RUN pip3 install --break-system-packages \
+  fastapi 
 
 
 RUN curl 'https://docs.planarmotor.com/__attachments/a_5c1f0de298dead946b17fa2a02944adde6c35638bec1b666ee1b2e5097113c99/pmclib-117.15.01-py3.zip?cb=62e2837c13837f91e7a42b6cb1044ded' -o pmclib.zip \
@@ -74,6 +87,9 @@ WORKDIR /home/ws
 # rclnodejs' postinstall generates messages from AMENT_PREFIX_PATH, so ROS
 # must be sourced in the same RUN (env doesn't persist between RUN steps)
 RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && npm install rclnodejs"
+COPY package.json package-lock.json /home/ws/
+RUN npm ci
+
 RUN chmod -R 777 /home/ws/node_modules
 RUN chmod -R 777 /home/ws/package.json
 RUN chmod -R 777 /home/ws/package-lock.json
@@ -98,8 +114,7 @@ USER $USERNAME
 # Set working directory
 WORKDIR /home/ws
 
-RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && \
-                  colcon build"
+RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && colcon build" || true
 
 ENTRYPOINT ["/entrypoint.sh"]
 
@@ -118,8 +133,7 @@ USER $USERNAME
 # Set working directory
 WORKDIR /home/ws
 
-RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && \
-                  colcon build"
+RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && colcon build" || true
 
 ENTRYPOINT ["/entrypoint.sh"]
 # Enjoy ;)

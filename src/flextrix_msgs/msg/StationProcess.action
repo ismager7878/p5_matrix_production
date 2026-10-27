@@ -1,0 +1,14 @@
+# Goal
+string operation_id
+string part_id
+string parameters                # JSON parameters for the operation, e.g. {"laser_power": 100, "exposure_time": 0.5}
+---
+# Result
+bool success
+uint16 code                      # 0 = OK, otherwise a station-defined error
+string message
+string result                    # JSON: measurements, counters e.g. {"laser_power": 100, "exposure_time": 0.5, "counter": 42}
+---
+# Feedback
+string state                     # e.g. "clamping", "firing", "releasing"
+float32 progress                 # 0.0 to 1.0
