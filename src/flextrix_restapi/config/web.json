@@ -4,9 +4,9 @@
   "expose": {
     "publish": { "/topic": "flextrix_msgs/msg/StationStatus" },
     "subscribe": { 
-      "/response_topic": "flextrix_msgs/msg/StationStatus",
-      "/pmc_status": "flextrix_msgs/msg/PmcStatus",
-      "/xbot_status": "flextrix_msgs/msg/XbotStatusArray"
+      "/station_esp/e4e11ae12a2c47d5a2bcf0abd56f2059/cmd": "std_msgs/msg/String",
+      "/station_esp/e4e11ae12a2c47d5a2bcf0abd56f2059/pmc_status": "flextrix_msgs/msg/PmcStatus",
+      "/station_esp/e4e11ae12a2c47d5a2bcf0abd56f2059/xbot_status": "flextrix_msgs/msg/XbotStatusArray"
     }
   }
 }

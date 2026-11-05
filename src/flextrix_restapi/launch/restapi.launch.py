@@ -3,6 +3,7 @@ from launch import LaunchDescription
 from launch.actions import ExecuteProcess
 from launch.actions import RegisterEventHandler
 from launch.event_handlers import OnProcessExit
+from launch_ros.actions import Node
 
 from ament_index_python.packages import get_package_share_directory
 
@@ -43,7 +44,15 @@ def generate_launch_description():
         )
     )
 
+    read_esp = Node(
+            package="flextrix_restapi",
+            executable="read_esp.py",
+            name="read_esp",
+            output="screen",
+        )
+
     ld.add_action(regenerate_interface_set)
     ld.add_action(start_server_after_regenerate)
+    ld.add_action(read_esp)
 
     return ld

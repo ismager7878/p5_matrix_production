@@ -10,4 +10,10 @@ install(
   DESTINATION share/${PROJECT_NAME}
 )
 
+install(
+  PROGRAMS 
+    flextrix_restapi/read_esp.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+
 ament_package()
