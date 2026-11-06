@@ -19,6 +19,10 @@ set(msg_files
   "msg/Station.msg"
 )
 
+set(action_files
+  "action/ExecuteJob.action"
+)
+
 set(srv_files
   ## set srv files here
 )
@@ -26,6 +30,7 @@ set(srv_files
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   ${msg_files}
+  ${action_files}
   #${srv_files}
   DEPENDENCIES std_msgs geometry_msgs
 )

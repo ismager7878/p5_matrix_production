@@ -1,0 +1,31 @@
+<?xml version='1.0' encoding='us-ascii'?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:macro name="acopos_table" params="table_frame">
+
+      
+      <xacro:include filename="$(find flextrix_description)/urdf/inc/create_flyway.xacro" />
+
+      <link name="table_origin" />
+      
+      <joint name="table_origin_frame" type="fixed">
+        <parent link="${table_frame}" />
+        <child link="table_origin" />
+        <origin xyz="0 0 0.07" rpy="0 0 0" />
+      </joint>
+
+      <xacro:create_flyway index="0" x_cor="0" y_cor="0" table_frame="${table_frame}" /><xacro:create_flyway index="1" x_cor="0" y_cor="1" table_frame="${table_frame}" /><xacro:create_flyway index="2" x_cor="0" y_cor="2" table_frame="${table_frame}" /><xacro:create_flyway index="3" x_cor="0" y_cor="3" table_frame="${table_frame}" /><xacro:create_flyway index="4" x_cor="1" y_cor="0" table_frame="${table_frame}" /><xacro:create_flyway index="5" x_cor="1" y_cor="1" table_frame="${table_frame}" /><xacro:create_flyway index="6" x_cor="1" y_cor="2" table_frame="${table_frame}" /><xacro:create_flyway index="7" x_cor="1" y_cor="3" table_frame="${table_frame}" /><xacro:create_flyway index="8" x_cor="2" y_cor="0" table_frame="${table_frame}" /><xacro:create_flyway index="9" x_cor="2" y_cor="1" table_frame="${table_frame}" /><xacro:create_flyway index="10" x_cor="2" y_cor="2" table_frame="${table_frame}" /><xacro:create_flyway index="11" x_cor="2" y_cor="3" table_frame="${table_frame}" /></xacro:macro>
+
+ 
+  <xacro:include filename="$(find kuka_kr3_support)/urdf/kr3r540_macro.xacro" />
+
+  <xacro:kuka_kr3r540 prefix="" />
+  
+    <joint name="table_to_kuka" type="fixed">
+      <parent link="table_origin" />
+      <child link="base_link" />
+      <origin xyz="2 2 2" rpy="0 0 0" />
+    </joint>
+
+
+</robot>
