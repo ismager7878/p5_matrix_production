@@ -9,6 +9,8 @@
 
   <xacro:acopos_table table_frame="world"/>
 
+  
+
 
 
 </robot>

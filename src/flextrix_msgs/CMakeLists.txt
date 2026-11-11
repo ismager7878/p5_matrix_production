@@ -23,6 +23,10 @@ set(msg_files
   "msg/SignalDescriptor.msg"
 )
 
+set(action_files
+  "action/ExecuteJob.action"
+)
+
 set(srv_files
   ## set srv files here
 )
@@ -34,6 +38,7 @@ set(action_files
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   ${msg_files}
+  ${action_files}
   #${srv_files}
   ${action_files}
   DEPENDENCIES std_msgs geometry_msgs rcl_interfaces unique_identifier_msgs action_msgs
