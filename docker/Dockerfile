@@ -86,9 +86,7 @@ WORKDIR /home/ws
 
 # rclnodejs' postinstall generates messages from AMENT_PREFIX_PATH, so ROS
 # must be sourced in the same RUN (env doesn't persist between RUN steps)
-RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && npm install rclnodejs"
-COPY package.json package-lock.json /home/ws/
-RUN npm ci
+RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && npm install RobotWebTools/rclnodejs#develop"
 
 RUN chmod -R 777 /home/ws/node_modules
 RUN chmod -R 777 /home/ws/package.json

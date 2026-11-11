@@ -6,7 +6,9 @@ import rclpy
 from rclpy.action import ActionServer
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
+from rclpy.exceptions import ParameterUninitializedException
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from flextrix_msgs.msg import Station
 from flextrix_msgs.action import ActivateStation
 
@@ -15,31 +17,41 @@ class PythonNode(Node):
 
     def __init__(self) -> None:
         super().__init__('test_station')
-        self.declare_parameter('mount_back', False)
-        self.declare_parameter('mount_front', False)
-        self.declare_parameter('laser', False)
-        self.declare_parameter('unload_phone', False)
-        self.declare_parameter('inspection', False)
-        self.declare_parameter('mount_pcb', False)
-        self.declare_parameter('mount_fuse', False)
+        # Process types (Station.LASER, Station.MOUNT_BACK_BLACK, ...) this station can do
+        self.declare_parameter('supported_operations', Parameter.Type.INTEGER_ARRAY)
+        # Remaining stock per process type, capacity_values[i] belongs to capacity_keys[i], -1 is unlimited
+        self.declare_parameter('capacity_keys', Parameter.Type.INTEGER_ARRAY)
+        self.declare_parameter('capacity_values', Parameter.Type.INTEGER_ARRAY)
+        self.declare_parameter('station_id', '')  # Defaults to the last part of the namespace, e.g. 'cover1'
         self.declare_parameter('cycle_time', 1.0)
+        self.declare_parameter('position', [0, 0])  # [x, y] of the station on the flyway
+        self.declare_parameter('rotation', 0.0)  # Rotation of the station on the flyway, in degrees
 
         self.status_pub = self.create_publisher(Station, 'status', 10)
 
         self.status = Station()
         self.status.cycle_time = self.get_parameter('cycle_time').value
-        self.status.status = 0
-        self.status.online = True
-        self.status.mount_back = self.get_parameter('mount_back').value
-        self.status.mount_front = self.get_parameter('mount_front').value
-        self.status.laser = self.get_parameter('laser').value
-        self.status.unload_phone = self.get_parameter('unload_phone').value
-        self.status.inspection = self.get_parameter('inspection').value
-        self.status.mount_pcb = self.get_parameter('mount_pcb').value
-        self.status.mount_fuse = self.get_parameter('mount_fuse').value
 
-        # Reentrant group + multithreaded executor so the status timer keeps
-        # publishing while a goal is sleeping through its cycle time
+        # Published as "x,y", the format the planner's parse_position expects
+        position = self.get_parameter('position').value
+        if len(position) != 2:
+            raise ValueError(f"Parameter 'position' must be [x, y], got {list(position)}")
+        self.status.position = f"{position[0]},{position[1]}"
+        self.status.rotation = self.get_parameter('rotation').value
+        self.status.status = Station.IDLE
+        
+        # The namespace is unique per station, so it makes a readable id that can't collide
+        self.status.station_id = self.get_parameter('station_id').value or self.get_namespace().rstrip('/').split('/')[-1]
+
+        self.status.supported_operations = self.int_list_parameter('supported_operations')
+
+        capacity_keys = self.int_list_parameter('capacity_keys')
+        capacity_values = self.int_list_parameter('capacity_values')
+        if len(capacity_keys) != len(capacity_values):
+            raise ValueError(f"Parameters 'capacity_keys' and 'capacity_values' must have the same length, got {len(capacity_keys)} and {len(capacity_values)}")
+        self.status.capacity_keys = capacity_keys
+        self.status.capacity_values = capacity_values
+        
         callback_group = ReentrantCallbackGroup()
         self.timer = self.create_timer(1.0, self.publish_message, callback_group=callback_group)
         self.action_server = ActionServer(
@@ -50,22 +62,31 @@ class PythonNode(Node):
             callback_group=callback_group,
         )
 
+    def int_list_parameter(self, name: str) -> list[int]:
+        """Value of an integer array parameter, or [] when the launch file leaves it out."""
+        try:
+            return list(self.get_parameter(name).value)
+        except ParameterUninitializedException:
+            return []
+
     def publish_message(self) -> None:
         self.status_pub.publish(self.status)
+        pass
 
     def execute_callback(self, goal_handle) -> ActivateStation.Result:
         """Fake the processing by waiting the cycle time, then succeed."""
         cycle_time = self.status.cycle_time
         self.get_logger().info(f'Processing started, waiting {cycle_time:.2f}s')
 
-        self.status.status = ActivateStation.Goal.EXECUTING
+        self.status.status = Station.BUSY
+        
         feedback = ActivateStation.Feedback()
         feedback.status = ActivateStation.Goal.EXECUTING
         goal_handle.publish_feedback(feedback)
 
         time.sleep(cycle_time)
 
-        self.status.status = 0
+        self.status.status = Station.IDLE
         goal_handle.succeed()
 
         result = ActivateStation.Result()

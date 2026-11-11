@@ -2,11 +2,17 @@
   "port": 9000,
   "http": { "port": 9001, "sse": true, "cors": true },
   "expose": {
-    "publish": { "/topic": "flextrix_msgs/msg/StationStatus" },
+    "publish": {
+      "/topic": "flextrix_msgs/msg/StationStatus",
+      "/new_order": "flextrix_msgs/msg/Order"
+    },
     "subscribe": { 
       "/response_topic": "flextrix_msgs/msg/StationStatus",
       "/pmc_status": "flextrix_msgs/msg/PmcStatus",
       "/xbot_status": "flextrix_msgs/msg/XbotStatusArray"
+    },
+    "action": {
+      "/new_order": "flextrix_msgs/action/NewOrder"
     }
   }
 }

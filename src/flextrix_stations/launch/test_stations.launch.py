@@ -3,14 +3,34 @@
 from launch import LaunchDescription
 from launch_ros.actions import Node
 
+from flextrix_msgs.msg import Station
 
-# namespace -> capabilities and cycle time of each fake station
+
+COVER_STOCK = 20  # covers of each colour a cover station starts with
+
+
+def cover_station(colors: list[str], cycle_time: float, position: list[int]) -> dict:
+    """Cover station that mounts back and front covers in the given colours and unloads phones."""
+    covers = [getattr(Station, f'MOUNT_{side}_{color.upper()}') for color in colors for side in ('BACK', 'FRONT')]
+    return {
+        'supported_operations': covers + [Station.UNLOAD_PHONE],
+        'capacity_keys': covers,
+        'capacity_values': [COVER_STOCK] * len(covers),
+        'cycle_time': cycle_time,
+        'position': position,
+    }
+
+
+# namespace -> supported process types, stock (capacity), cycle time and [x, y] position of each fake station.
+# Process types without a capacity entry are unlimited
 STATIONS = {
-    'cover': {'mount_back': True, 'mount_front': True, 'unload_phone': True, 'cycle_time': 5.0},
-    'pcb': {'mount_pcb': True, 'cycle_time': 4.0},
-    'fuse': {'mount_fuse': True, 'cycle_time': 3.0},
-    'inspection': {'inspection': True, 'cycle_time': 2.0},
-    'laser': {'laser': True, 'cycle_time': 6.0},
+    'cover': cover_station(['white'], 2.0, [1, 1]),
+    'cover1': cover_station(['black', 'red'], 2.0, [3, 1]),
+    'cover2': cover_station(['black', 'yellow'], 2.0, [3, 4]),
+    'pcb': {'supported_operations': [Station.MOUNT_PCB], 'capacity_keys': [Station.MOUNT_PCB], 'capacity_values': [50],'cycle_time': 1.0, 'position': [3, 2]},
+    'fuse': {'supported_operations': [Station.MOUNT_FUSE], 'capacity_keys': [Station.MOUNT_FUSE], 'capacity_values': [100], 'cycle_time': 1.0, 'position': [3, 3]},
+    'inspection': {'supported_operations': [Station.INSPECTION], 'cycle_time': 0.3, 'position': [2, 1]},
+    'laser': {'supported_operations': [Station.LASER], 'cycle_time': 1.0, 'position': [1, 2]},
 }
 
 

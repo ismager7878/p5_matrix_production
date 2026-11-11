@@ -76,15 +76,30 @@ class MoverBroadcaster(Node):
     
         self.xbot_infos = pmc.get_all_xbot_info(pm.ALLXBOTSFEEDBACKOPTION.POSITION)
         
+        xbot_status_array_msg = XbotStatusArray()
+        
         if(self.xbot_infos.pmc_rtn != pm.PMCRTN.ALLOK):
             self.get_logger().error(f"Failed to get xbot infos. Error: {self.xbot_infos.pmc_rtn}")
             return        
         
         marker_array = []
+        xbots = []
         
         for i in range(0, len(self.xbot_infos.all_xbot_info_list)):         
             xbot_info = self.xbot_infos.all_xbot_info_list[i]
             xbot_id = xbot_info.xbot_id
+            
+            xbot_status_msg = XbotStatus()
+            xbot_status_msg.xbot_id = xbot_id
+            xbot_status_msg.status = xbot_info.xbot_state
+            
+            xbot_status_msg.position.pose.position.x = xbot_info.x_pos
+            xbot_status_msg.position.pose.position.y = xbot_info.y_pos
+            xbot_status_msg.position.pose.position.z = xbot_info.z_pos
+            
+            quaternion = self.quaternion_from_euler(xbot_info.rx_pos, xbot_info.ry_pos, xbot_info.rz_pos)
+            xbot_status_msg.position.pose.orientation = Quaternion(x=quaternion[0], y=quaternion[1], z=quaternion[2], w=quaternion[3])
+            xbots.append(xbot_status_msg)
             
             xbot_position = [
                 xbot_info.x_pos,
@@ -101,6 +116,10 @@ class MoverBroadcaster(Node):
         marker_array_msg = MarkerArray()
         marker_array_msg.markers = marker_array
         self.mover_array_publisher.publish(marker_array_msg)    
+        
+        xbot_status_array_msg.xbots = xbots
+        self.xbot_status_array_publisher.publish(xbot_status_array_msg)
+        
     
     def broadcast_state(self):
         pmc_status = pmc.get_pmc_status()
@@ -119,30 +138,7 @@ class MoverBroadcaster(Node):
         pmc_status_msg.xbot_count = xbot_info.xbot_count
         
         self.pmc_state_publisher.publish(pmc_status_msg)
-        
-        xbot_status_array_msg = XbotStatusArray()
-        xbot_status_array_msg.header = header
-        
-        xbots = []
-        for i in range(0, len(self.xbot_infos.all_xbot_info_list)): 
-            x_bot_info = self.xbot_infos.all_xbot_info_list[i]
-            xbot_status_msg = XbotStatus()
-            
-            xbot_status_msg.xbot_id = x_bot_info.xbot_id
-            xbot_status_msg.status = x_bot_info.xbot_state
-            
-            xbot_status_msg.position.pose.position.x = x_bot_info.x_pos
-            xbot_status_msg.position.pose.position.y = x_bot_info.y_pos
-            xbot_status_msg.position.pose.position.z = x_bot_info.z_pos
-            
-            quaternion = self.quaternion_from_euler(x_bot_info.rx_pos, x_bot_info.ry_pos, x_bot_info.rz_pos)
-            xbot_status_msg.position.pose.orientation = Quaternion(x=quaternion[0], y=quaternion[1], z=quaternion[2], w=quaternion[3])
-            
-            xbots.append(xbot_status_msg)
-            
-        xbot_status_array_msg.xbots = xbots
-        self.get_logger().info(f"Publishing xbot status array with {len(xbots)} xbots.")
-        self.xbot_status_array_publisher.publish(xbot_status_array_msg)
+
         
             
                 

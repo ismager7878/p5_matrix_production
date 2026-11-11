@@ -33,7 +33,7 @@ set(srv_files
 set(action_files
   "action/ActivateStation.action"
   "action/NewOrder.action"
-  "msg/StationProcess.action"
+  "action/StationProcess.action"
 )
 
 
@@ -41,7 +41,6 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   ${msg_files}
   ${action_files}
   #${srv_files}
-  ${action_files}
   DEPENDENCIES std_msgs geometry_msgs rcl_interfaces unique_identifier_msgs action_msgs
 )
 
