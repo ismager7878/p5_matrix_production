@@ -54,18 +54,18 @@
   </mover_type>
   <home>
    <x>
-    <value>0.180000</value>
-    <value>0.660000</value>
-    <value>0.420000</value>
-    <value>0.060000</value>
-    <value>0.060000</value>
+    <value>0.120000</value>
+    <value>0.120000</value>
+    <value>0.120000</value>
+    <value>0.120000</value>
+    <value>0.360000</value>
    </x>
    <y>
-    <value>0.780000</value>
-    <value>0.060000</value>
-    <value>0.540000</value>
-    <value>0.900000</value>
-    <value>0.780000</value>
+    <value>0.120000</value>
+    <value>0.360000</value>
+    <value>0.600000</value>
+    <value>0.840000</value>
+    <value>0.120000</value>
    </y>
   </home>
  </mm>

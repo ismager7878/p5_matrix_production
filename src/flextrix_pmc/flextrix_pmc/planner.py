@@ -540,6 +540,9 @@ class Planner(Node):
         self.stations: list[StationType] = []
         self.processes: list[ProcessType] = [] 
         
+        self.station_zones: dict[str, int] = {}  # station_id -> zone number
+        self.zone_id_offset = 0
+        
         self.load_and_match_processes()
         
         self.get_logger().info(f'Loaded {len(self.processes)} processes from processDescriptions.json')
@@ -663,7 +666,7 @@ class Planner(Node):
             
             # Station positions are 1-based flyway cells, each flyway is 0.240 m with its centre 0.120 m in from the corner.
             # The local position (e.g. a hole) is an offset in mm from that centre
-            target_table_position = ((np.array(target_station.position) - 1) * .240 + .120 + np.array(local_postion) / 1000).tolist()
+            target_table_position = (np.array(target_station.position) + np.array(local_postion) / 1000).tolist()
             
             xbot_ids.append(transfer.xbot_id)
             target_x_positions.append(target_table_position[0])
@@ -742,7 +745,7 @@ class Planner(Node):
                 if xbot_status is None:
                     self.get_logger().error(f'No status for xbot {transfer.xbot_id}.')
                     continue
-                if xbot_status.xbot_state == pm.XBOTSTATE.XBOT_IDLE:
+                if xbot_status.status == pm.XBOTSTATE.XBOT_IDLE:
                     arrived_transfers.append(transfer)
         return arrived_transfers
         
@@ -770,14 +773,8 @@ class Planner(Node):
     
             arrived_transfers = self.get_arrived_unfinished_transfers()
             
-            
-            
-            
-         
-            
-               
-                            
-            
+            self.get_logger().info(f'Found {len(arrived_transfers)} arrived transfers for order {current_order.order_nr}.')
+
             
                         
             
@@ -804,13 +801,13 @@ class Planner(Node):
             self.get_logger().error(f"Failed to load process descriptions: {e}")
         
         
-    def parse_position(self, position_str: str) -> list[int]:
+    def parse_position(self, position_str: str, is_2d: bool = True) -> list[int]:
         """Parse a position string into a list of coordinates."""
         try:
             # Split the string into coordinate pairs
             coordinate_pairs = position_str.split(',')
             # Convert each pair into a list of integers
-            if(len(coordinate_pairs) != 2):
+            if(len(coordinate_pairs) != 2 and is_2d):
                 raise ValueError("Position string must contain exactly two coordinate pairs.")
             return list(map(int, coordinate_pairs))
         except Exception as e:
@@ -853,12 +850,16 @@ class Planner(Node):
             capacity = {int(key): int(value) for key, value in zip(msg.capacity_keys, msg.capacity_values)}
         
         if any(s.station_id == msg.station_id for s in self.stations):
+            
+            station_position = self.parse_position(msg.position)      
+            global_station_position = ((np.array(station_position) - 1) * .240 + .120).tolist()
+                        
             for i, station in enumerate(self.stations):
                 if station.station_id == msg.station_id:
                     self.stations[i] = StationType(
                         station_id=msg.station_id,
                         status=msg.status,
-                        position=self.parse_position(msg.position),
+                        position=global_station_position,
                         supported_operations=[int(op) for op in msg.supported_operations],
                         cycle_time=msg.cycle_time,
                         capacity=capacity
@@ -866,16 +867,43 @@ class Planner(Node):
                     break
         else:
             self.get_logger().info(f'Adding new station {msg.station_id} with status {msg.status}')
+            
+            station_position = self.parse_position(msg.position)      
+            global_station_position = ((np.array(station_position) - 1) * .240 + .120).tolist()
+            if(msg.operation_margins != ""):
+                margins = self.parse_position(msg.operation_margins, False)
+                
+                rotation_deg = msg.rotation
+                rotation_mat = np.array([[np.cos(np.radians(rotation_deg)), -np.sin(np.radians(rotation_deg))],
+                                         [np.sin(np.radians(rotation_deg)),  np.cos(np.radians(rotation_deg))]])
+                
+                bl_margin_cor = rotation_mat @ np.array([(-60 - margins[3]) / 1000, (-60 - margins[2]) / 1000]) 
+                tr_margin_cor = rotation_mat @ np.array([(60 + margins[1]) / 1000, (60 + margins[0]) / 1000])
+                
+                self.get_logger().info(f'Station {msg.station_id} margins: {margins}, rotation: {rotation_deg} deg, bl_correction: {bl_margin_cor}, tr_correction: {tr_margin_cor}')
+                
+                # Rotation can swap which corner is lowest on an axis, so take min/max per axis for the zone bounds
+                corner_a = np.array(global_station_position) + bl_margin_cor
+                corner_b = np.array(global_station_position) + tr_margin_cor
+                global_bl_margin = np.minimum(corner_a, corner_b).tolist()
+                global_tr_margin = np.maximum(corner_a, corner_b).tolist()
+                
+                zone_id = 100-self.zone_id_offset
+                self.zone_id_offset += 1
+                
+                pmc.define_zone(zone_id, global_bl_margin[0], global_bl_margin[1], global_tr_margin[0], global_tr_margin[1])
+                pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.BUILD_FENCE)
             self.stations.append(
                 StationType(
                     station_id=msg.station_id,
                     status=msg.status,
-                    position=self.parse_position(msg.position),
+                    position=global_station_position,
                     supported_operations=[int(op) for op in msg.supported_operations],
                     cycle_time=msg.cycle_time,
                     capacity=capacity
                 )
             )
+            
             
     
     def goal_callback(self, goal_request: NewOrder.Goal) -> GoalResponse:

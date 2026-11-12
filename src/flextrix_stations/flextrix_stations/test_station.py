@@ -25,7 +25,8 @@ class PythonNode(Node):
         self.declare_parameter('station_id', '')  # Defaults to the last part of the namespace, e.g. 'cover1'
         self.declare_parameter('cycle_time', 1.0)
         self.declare_parameter('position', [0, 0])  # [x, y] of the station on the flyway
-        self.declare_parameter('rotation', 0.0)  # Rotation of the station on the flyway, in degrees
+        self.declare_parameter('rotation', 0)  # Rotation of the station on the flyway, in degrees
+        self.declare_parameter('operation_margins', '')  # Margin values for how much space is needed for the stations sequence of local operations(If it has any), and can either be symetric or defined for each side: Ex. "x_marign,y_margin" or "margin_top, margin_right, margin_bottom, margin_left".
 
         self.status_pub = self.create_publisher(Station, 'status', 10)
 
@@ -40,10 +41,16 @@ class PythonNode(Node):
         self.status.rotation = self.get_parameter('rotation').value
         self.status.status = Station.IDLE
         
+        self.margin_param = self.get_parameter('operation_margins')
+        if self.margin_param.type_ == Parameter.Type.STRING:
+            self.status.operation_margins = self.margin_param.value
+        
         # The namespace is unique per station, so it makes a readable id that can't collide
         self.status.station_id = self.get_parameter('station_id').value or self.get_namespace().rstrip('/').split('/')[-1]
 
         self.status.supported_operations = self.int_list_parameter('supported_operations')
+        
+        self.status.rotation = self.get_parameter('rotation').value
 
         capacity_keys = self.int_list_parameter('capacity_keys')
         capacity_values = self.int_list_parameter('capacity_values')
