@@ -22,3 +22,11 @@ source install/setup.bash
 7. Run a split terminal, and run this command to dispense 1 PCB:
 
 ``` ros2 topic pub --once /station_esp/e4e11ae12a2c47d5a2bcf0abd56f2059/cmd std_msgs/String {"data: activate"} ```
+
+To publish a WiFi command with `esp_cmd.py`, set its ROS 2 parameters when starting the node:
+
+```bash
+ros2 run flextrix_restapi esp_cmd.py --ros-args -p state:="'0'" -p dispense:="'0'" -p side:=A
+```
+
+`state` accepts `"0"`, `"1"`, `"2"`, `"3"`, `"4"`, or `"255"`; `dispense` accepts `"0"` or `"1"`; and `side` accepts `"A"` or `"B"`. The defaults are `"0"`, `"0"`, and `"A"`, respectively.
