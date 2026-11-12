@@ -13,6 +13,7 @@ install(
 install(
   PROGRAMS 
     flextrix_restapi/read_esp.py
+    flextrix_restapi/esp_cmd.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

@@ -16,4 +16,4 @@ builtin_interfaces/Time stamp
 string station_identifier
 uint8 state
 uint8[10] supported_operations
-flextrix_msgs/SignalDescriptor[20] signals
+flextrix_msgs/SignalDescriptor[<=20] signals
