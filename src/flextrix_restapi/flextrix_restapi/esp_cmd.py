@@ -46,6 +46,11 @@ class ESP_cmd(Node):
         if command == 36:
             return String(data=json.dumps({"dispense": "1", "dispensing_side": 'B'}))
 
+        if command == 39:
+            return String(data=json.dumps({"char_test": ord('k')}))
+        if command == 40:
+            return String(data=json.dumps({"char_test": ord('0')}))
+
 
 def main(args=None):
     rclpy.init(args=args)

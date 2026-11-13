@@ -56,14 +56,9 @@ RUN apt-get update && apt-get install -y ros-jazzy-rmw-zenoh-cpp
 # Other ROS packages
 RUN apt-get update && apt-get install -y \
   ros-jazzy-xacro \
-<<<<<<< HEAD
-  ros-jazzy-rviz2\
-  ros-jazzy-rqt*
-=======
   ros-jazzy-rviz2 \
   ros-jazzy-rqt* \
   ros-jazzy-rclpy-message-converter
->>>>>>> e316174 (Allow PCB_station to be managed via ROS2 node on a simple level)
 
 # Define ROS environment variables
 ENV ROS_DISTRO=jazzy
