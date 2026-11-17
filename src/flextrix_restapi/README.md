@@ -26,7 +26,7 @@ source install/setup.bash
 To publish a WiFi command with `esp_cmd.py`, set its ROS 2 parameters when starting the node:
 
 ```bash
-ros2 run flextrix_restapi esp_cmd.py --ros-args -p state:="'0'" -p dispense:="'0'" -p side:=A
+ros2 run flextrix_restapi esp_cmd.py --ros-args -p command:=31
 ```
 
-`state` accepts `"0"`, `"1"`, `"2"`, `"3"`, `"4"`, or `"255"`; `dispense` accepts `"0"` or `"1"`; and `side` accepts `"A"` or `"B"`. The defaults are `"0"`, `"0"`, and `"A"`, respectively.
+`command` accepts `30`, `31`, `32`, `33`, `34`, `35`, `36`, `39`-`48`, or `50` (default: `30`). The node republishes the command every second until the ESP32 acknowledges its command ID. This requires the updated ESP32 firmware and the bridge configuration exposing the `/ack` topic.

@@ -3,6 +3,7 @@
 #include <WebSocketsClient.h>
 #include <WiFi.h>
 #include <Arduino.h>
+#include <inttypes.h>
 #include <vector>
 
 #define LED_PIN 8
@@ -55,24 +56,27 @@ enum LedState {
   STATION_FAULT = 4
 };
 
-// The actual signal values sent via wifi
-//const String signal_name[signal_count] = {"dispense", "maintenance", "dispensing_side"};
-//const uint8_t signal_direction[signal_count] = {2, 1, 1};
-//String signal_stored[signal_count] = {"0", "0", "A"};
-
 // Number of signal values of each compatible datatype
-const uint8_t signal_count_bool = 1;
+const uint8_t signal_count_bool = 3;
 const uint8_t signal_count_int = 1;
-const uint8_t signal_count_float = 1;
-const uint8_t signal_count_string = 3;
+const uint8_t signal_count_double = 1;
+const uint8_t signal_count_string = 2;
 const uint8_t signal_count_byte_array = 1;
+const uint8_t signal_count_bool_array = 1;
+const uint8_t signal_count_int_array = 1;
+const uint8_t signal_count_double_array = 1;
+const uint8_t signal_count_string_array = 1;
 
 // Number of signal values sent via wifi
 const uint8_t signal_count =  signal_count_bool + 
                               signal_count_int + 
-                              signal_count_float + 
+                              signal_count_double + 
                               signal_count_string + 
-                              signal_count_byte_array;
+                              signal_count_byte_array +
+                              signal_count_bool_array +
+                              signal_count_int_array +
+                              signal_count_double_array +
+                              signal_count_string_array;
 
 struct SignalDescriptor {
   // Booleans
@@ -85,13 +89,13 @@ struct SignalDescriptor {
   String int_name[signal_count_int];
   uint8_t int_direction[signal_count_int];
   uint8_t int_type;
-  int int_value[signal_count_int];
+  int64_t int_value[signal_count_int];
 
-  // Floats
-  String float_name[signal_count_float];
-  uint8_t float_direction[signal_count_float];
-  uint8_t float_type;
-  float float_value[signal_count_float];
+  // double
+  String double_name[signal_count_double];
+  uint8_t double_direction[signal_count_double];
+  uint8_t double_type;
+  double double_value[signal_count_double];
 
   // Strings
   String string_name[signal_count_string];
@@ -99,44 +103,66 @@ struct SignalDescriptor {
   uint8_t string_type;
   String string_value[signal_count_string];
 
-  // byte (uint8_t)
+  // Vector array of bytes (uint8_t)
   String byte_array_name[signal_count_byte_array];
   uint8_t byte_array_direction[signal_count_byte_array];
   uint8_t byte_array_type;
   std::vector<uint8_t> byte_array_value;
 
-  // Int array (vector)
-  //String int_array_name[signal_count_char];
-  //uint8_t int_array_direction[signal_count_char];
-  //uint8_t int_array_type;
-  //std::vector<uint8_t> int_array_value;
+  // Vector array of bools
+  String bool_array_name[signal_count_bool_array];
+  uint8_t bool_array_direction[signal_count_bool_array];
+  uint8_t bool_array_type;
+  std::vector<bool> bool_array_value;
+
+  // Vector array of integers
+  String int_array_name[signal_count_int_array];
+  uint8_t int_array_direction[signal_count_int_array];
+  uint8_t int_array_type;
+  std::vector<int64_t> int_array_value;
+
+  // Vector array of doubles
+  String double_array_name[signal_count_double_array];
+  uint8_t double_array_direction[signal_count_double_array];
+  uint8_t double_array_type;
+  std::vector<double> double_array_value;
+
+  // Vector array of string
+  String string_array_name[signal_count_string_array];
+  uint8_t string_array_direction[signal_count_string_array];
+  uint8_t string_array_type;
+  std::vector<String> string_array_value;
 };
 
 enum signal_names {
   // Booleans
-  SIGNAL_BOOL_TEST = 0,
+  SIGNAL_MAINTENANCE = 1,
+  SIGNAL_DISPENSE = 2,
 
   // int
-  SIGNAL_INT_TEST = 0,
 
-  // float
-  SIGNAL_FLOAT_TEST = 0,
+  // double
 
   // String
-  SIGNAL_DISPENSE = 0,
-  SIGNAL_MAINTENANCE = 1,
-  SIGNAL_DISPENSING_SIDE = 2,
+  SIGNAL_DISPENSING_SIDE = 1,
 
   // byte array
-  SIGNAL_BYTE_ARRAY_TEST = 0
+
+  // Bool array
+  
+  // Int array
+
+  // Double array
+
+  // String array
 };
 
 SignalDescriptor signal_stored = {
   // Booleans
-  {"bool_test"}, 
-  {2}, 
+  {"bool_test", "maintenance", "dispense"}, 
+  {2, 1, 2}, 
   1,
-  {0},
+  {0, 0, 0},
 
   // int
   {"int_test"}, 
@@ -144,29 +170,47 @@ SignalDescriptor signal_stored = {
   2,
   {0},
 
-  // float
-  {"float_test"}, 
+  // double
+  {"double_test"}, 
   {2}, 
   3,
   {0.0},
 
   // String
-  {"dispense", "maintenance", "dispensing_side"}, 
-  {2, 1, 1}, 
+  {"string_test", "dispensing_side"}, 
+  {2, 1}, 
   4,
-  {"0", "0", "A"},
+  {"0", "A"},
 
-  // char
+  // byte/uint8_t array
   {"byte_array_test"}, 
   {2}, 
   5,
-  {std::vector<uint8_t>({0})}
+  std::vector<uint8_t>({0}),
 
-  // Int array (vector)
-  //{"char_test"}, 
-  //{2}, 
-  //6,
-  //{48}
+  // Bool array
+  {"bool_array_test"}, 
+  {2}, 
+  6,
+  std::vector<bool>({0}),
+
+  // Int array
+  {"int_array_test"}, 
+  {2}, 
+  7,
+  std::vector<int64_t>({0}),
+
+  // double array
+  {"double_array_test"}, 
+  {2}, 
+  8,
+  std::vector<double>({0.0}),
+
+  // String array
+  {"string_array_test"}, 
+  {2}, 
+  9,
+  std::vector<String>({"0"})
 };
 
 // 1 = bool; 2 = bigint; 3 = double; 4 = string; 
@@ -246,17 +290,19 @@ static void constructStatusMsg(JsonDocument &doc, uint8_t state) {
     signal["direction"] = signal_stored.int_direction[i];
 
     signal["value"]["type"] = signal_stored.int_type;
-    signal["value"]["integer_value"] = signal_stored.int_value[i];
+    char integer_value[22];
+    snprintf(integer_value, sizeof(integer_value), "%" PRId64 "n", signal_stored.int_value[i]);
+    signal["value"]["integer_value"] = integer_value;
   }
 
-  // Updates all float signals in status_msg
-  for (int i=0; i<signal_count_float; i++) {
+  // Updates all double signals in status_msg
+  for (int i=0; i<signal_count_double; i++) {
     JsonObject signal = signals.add().to<JsonObject>();
-    signal["name"] = signal_stored.float_name[i];
-    signal["direction"] = signal_stored.float_direction[i];
+    signal["name"] = signal_stored.double_name[i];
+    signal["direction"] = signal_stored.double_direction[i];
 
-    signal["value"]["type"] = signal_stored.float_type;
-    signal["value"]["float_value"] = signal_stored.float_value[i];
+    signal["value"]["type"] = signal_stored.double_type;
+    signal["value"]["double_value"] = signal_stored.double_value[i];
   }
 
   // Updates all string signals in status_msg
@@ -270,16 +316,71 @@ static void constructStatusMsg(JsonDocument &doc, uint8_t state) {
   }
 
   // Updates all byte/uint8_t array signals in status_msg
-  /*
   for (int i=0; i<signal_count_byte_array; i++) {
     JsonObject signal = signals.add().to<JsonObject>();
     signal["name"] = signal_stored.byte_array_name[i];
     signal["direction"] = signal_stored.byte_array_direction[i];
 
     signal["value"]["type"] = signal_stored.byte_array_type;
-    signal["value"]["byte_array_value"] = signal_stored.byte_array_value[i];
+    JsonArray byte_values = signal["value"].createNestedArray("byte_array_value");
+    for (const uint8_t value : signal_stored.byte_array_value) {
+      byte_values.add(value);
+    }
   }
-  */
+
+  // Updates all bool array signals in status_msg
+  for (int i=0; i<signal_count_bool_array; i++) {
+    JsonObject signal = signals.add().to<JsonObject>();
+    signal["name"] = signal_stored.bool_array_name[i];
+    signal["direction"] = signal_stored.bool_array_direction[i];
+
+    signal["value"]["type"] = signal_stored.bool_array_type;
+    JsonArray bool_values = signal["value"].createNestedArray("bool_array_value");
+    for (const bool value : signal_stored.bool_array_value) {
+      bool_values.add(value);
+    }
+  }
+
+  // Updates all int array signals in status_msg
+  for (int i=0; i<signal_count_int_array; i++) {
+    JsonObject signal = signals.add().to<JsonObject>();
+    signal["name"] = signal_stored.int_array_name[i];
+    signal["direction"] = signal_stored.int_array_direction[i];
+
+    signal["value"]["type"] = signal_stored.int_array_type;
+    JsonArray int_values = signal["value"].createNestedArray("integer_array_value");
+    for (const int64_t value : signal_stored.int_array_value) {
+      char integer_value[22];
+      snprintf(integer_value, sizeof(integer_value), "%" PRId64 "n", value);
+      int_values.add(integer_value);
+    }
+  }
+
+  // Updates all double array signals in status_msg
+  for (int i=0; i<signal_count_double_array; i++) {
+    JsonObject signal = signals.add().to<JsonObject>();
+    signal["name"] = signal_stored.double_array_name[i];
+    signal["direction"] = signal_stored.double_array_direction[i];
+
+    signal["value"]["type"] = signal_stored.double_array_type;
+    JsonArray double_values = signal["value"].createNestedArray("double_array_value");
+    for (const double value : signal_stored.double_array_value) {
+      double_values.add(value);
+    }
+  }
+
+  // Updates all string array signals in status_msg
+  for (int i=0; i<signal_count_string_array; i++) {
+    JsonObject signal = signals.add().to<JsonObject>();
+    signal["name"] = signal_stored.string_array_name[i];
+    signal["direction"] = signal_stored.string_array_direction[i];
+
+    signal["value"]["type"] = signal_stored.string_array_type;
+    JsonArray string_values = signal["value"].createNestedArray("string_array_value");
+    for (const String value : signal_stored.string_array_value) {
+      string_values.add(value);
+    }
+  }
 }
 
 static void handleFrame(const uint8_t* data, size_t len) {
@@ -303,7 +404,6 @@ static void handleFrame(const uint8_t* data, size_t len) {
     }
     if (!doc["ok"].as<bool>()) {
       Serial.printf("error: %s\n", doc["error"] | "?");
-      //constructStatusMsg(status_msg, STATION_FAULT);
       station_state = STATION_FAULT;
     }
     return;
@@ -323,11 +423,9 @@ static void handleFrame(const uint8_t* data, size_t len) {
 
     // Update boolean signals
     for (int i = 0; i < signal_count_bool; i++) {
-      // Because booleans can be considered integers, assign boolean as integer
-      uint8_t comparison_value = 255;
-      uint8_t temp_value = command[signal_stored.bool_name[i].c_str()] | comparison_value;
-      if (signal_stored.bool_direction[i] != 0 && temp_value != comparison_value) {
-        signal_stored.bool_value[i] = temp_value;
+      JsonVariantConst value = command[signal_stored.bool_name[i].c_str()];
+      if (signal_stored.bool_direction[i] != 0 && value.is<bool>()) {
+        signal_stored.bool_value[i] = value.as<bool>();
         Serial.print(signal_stored.bool_name[i]);
         Serial.printf(": %s, ", signal_stored.bool_value[i] ? "true" : "false");
       }
@@ -335,55 +433,235 @@ static void handleFrame(const uint8_t* data, size_t len) {
 
     // Update int signals
     for (int i = 0; i < signal_count_int; i++) {
-      // The maximum value of a signed int32 is 2,147,483,647, 
-      // hence set comparison_value received upon error to one above that
-      int64_t comparison_value = 2147483648;
-      int64_t temp_value = command[signal_stored.int_name[i].c_str()] | comparison_value;
-      if (signal_stored.int_direction[i] != 0 && temp_value != comparison_value) {
-        signal_stored.int_value[i] = temp_value;
+      JsonVariantConst value = command[signal_stored.int_name[i].c_str()];
+      if (signal_stored.int_direction[i] != 0 && value.is<int64_t>()) {
+        signal_stored.int_value[i] = value.as<int64_t>();
         Serial.print(signal_stored.int_name[i]);
-        Serial.printf(": %i, ", signal_stored.int_value[i]);
+        //Serial.printf(": %i, ", signal_stored.int_value[i]);
+        Serial.printf(": %", PRId64 ", ", signal_stored.int_value[i]);
       }
     }
 
-    // Update float signals
-    for (int i = 0; i < signal_count_float; i++) {
-      // Because float has 6-7 decimals of precision, while double has up to 15-16, use double and very low decimals
-      double comparison_value = 0.0000000000001;
-      double temp_value = command[signal_stored.float_name[i].c_str()] | comparison_value;
-      if (signal_stored.float_direction[i] != 0 && temp_value != comparison_value) {
-        signal_stored.float_value[i] = temp_value;
-        Serial.print(signal_stored.float_name[i]);
-        Serial.printf(": %i, ", signal_stored.float_value[i]);
+    // Update double signals
+    for (int i = 0; i < signal_count_double; i++) {
+      JsonVariantConst value = command[signal_stored.double_name[i].c_str()];
+      if (signal_stored.double_direction[i] != 0 && value.is<double>()) {
+        signal_stored.double_value[i] = value.as<double>();
+        Serial.print(signal_stored.double_name[i]);
+        Serial.printf(": %.17g, ", signal_stored.double_value[i]);
       }
     }
 
     // Update string signals
     for (int i = 0; i < signal_count_string; i++) {
-      String temp_value = command[signal_stored.string_name[i].c_str()] | "()";
-      if (signal_stored.string_direction[i] != 0 && temp_value != "()") {
-        signal_stored.string_value[i] = temp_value;
+      JsonVariantConst value = command[signal_stored.string_name[i].c_str()];
+      if (signal_stored.string_direction[i] != 0 && value.is<String>()) {
+        signal_stored.string_value[i] = value.as<String>();
         Serial.print(signal_stored.string_name[i]);
         Serial.printf(": %s, ", signal_stored.string_value[i]);
       }
     }
 
-    /*
     // Update byte/uint8_t array signals
     for (int i = 0; i < signal_count_byte_array; i++) {
-      // Set comparison_value to NULL aka. '\0' OR int value of 0 for arbitrary reasons
-      int8_t comparison_value = 0;
-      int8_t temp_value = command[signal_stored.byte_array_name[i].c_str()] | comparison_value;
-      if (signal_stored.byte_array_direction[i] != 0 && temp_value != comparison_value) {
-        //signal_stored.byte_array_value[i] = temp_value;
-        //Serial.print(signal_stored.byte_array_name[i]);
-        //Serial.printf(": %c, ", char(signal_stored.byte_array_value[i]));
-
-        Serial.print(signal_stored.byte_array_name[i]);
-        Serial.printf(": %i, ", temp_value);
+      const char* name = signal_stored.byte_array_name[i].c_str();
+      JsonVariantConst received_value = command[name];
+      if (signal_stored.byte_array_direction[i] == 0 || received_value.isUnbound()) {
+        continue;
       }
+
+      if (!received_value.is<JsonArrayConst>()) {
+        Serial.printf("Invalid array '%s': expected a JSON array\n", name);
+        continue;
+      }
+
+      std::vector<uint8_t> temp_value;
+      JsonArrayConst received_bytes = received_value.as<JsonArrayConst>();
+      temp_value.reserve(received_bytes.size());
+
+      bool valid_byte_array = true;
+      for (JsonVariantConst byte_value : received_bytes) {
+        if (!byte_value.is<uint8_t>()) {
+          Serial.printf("Invalid byte array '%s': each value must be in [0, 255]\n", name);
+          valid_byte_array = false;
+          break;
+        }
+        temp_value.push_back(byte_value.as<uint8_t>());
+      }
+
+      if (!valid_byte_array) {
+        continue;
+      }
+
+      signal_stored.byte_array_value = temp_value;
+      Serial.print(signal_stored.byte_array_name[i]);
+      Serial.print(": (");
+      for (uint8_t value : signal_stored.byte_array_value) {
+        Serial.printf("%u, ", static_cast<unsigned int>(value));
+      }
+      Serial.print("), ");
     }
-    */
+
+    // Update bool array signals
+    for (int i = 0; i < signal_count_bool_array; i++) {
+      const char* name = signal_stored.bool_array_name[i].c_str();
+      JsonVariantConst received_value = command[name];
+      if (signal_stored.bool_array_direction[i] == 0 || received_value.isUnbound()) {
+        continue;
+      }
+
+      if (!received_value.is<JsonArrayConst>()) {
+        Serial.printf("Invalid array '%s': expected a JSON array\n", name);
+        continue;
+      }
+
+      std::vector<bool> temp_value;
+      JsonArrayConst received_bools = received_value.as<JsonArrayConst>();
+      temp_value.reserve(received_bools.size());
+
+      bool valid_bool_array = true;
+      for (JsonVariantConst bool_value : received_bools) {
+        if (!bool_value.is<bool>()) {
+          Serial.printf("Invalid bool array '%s': each value must be in [0, 1]\n", name);
+          valid_bool_array = false;
+          break;
+        }
+        temp_value.push_back(bool_value.as<bool>());
+      }
+
+      if (!valid_bool_array) {
+        continue;
+      }
+
+      signal_stored.bool_array_value = temp_value;
+      Serial.print(signal_stored.bool_array_name[i]);
+      Serial.print(": (");
+      for (bool value : signal_stored.bool_array_value) {
+        Serial.printf("%u, ", static_cast<bool>(value));
+      }
+      Serial.print("), ");
+    }
+
+    // Update int array signals
+    for (int i = 0; i < signal_count_int_array; i++) {
+      const char* name = signal_stored.int_array_name[i].c_str();
+      JsonVariantConst received_value = command[name];
+      if (signal_stored.int_array_direction[i] == 0 || received_value.isUnbound()) {
+        continue;
+      }
+
+      if (!received_value.is<JsonArrayConst>()) {
+        Serial.printf("Invalid array '%s': expected a JSON array\n", name);
+        continue;
+      }
+
+      std::vector<int64_t> temp_value;
+      JsonArrayConst received_ints = received_value.as<JsonArrayConst>();
+      temp_value.reserve(received_ints.size());
+
+      bool valid_int_array = true;
+      for (JsonVariantConst int_value : received_ints) {
+        if (!int_value.is<int64_t>()) {
+          Serial.printf("Invalid int array '%s': each value must be an int64_t \n", name);
+          valid_int_array = false;
+          break;
+        }
+        temp_value.push_back(int_value.as<int64_t>());
+      }
+
+      if (!valid_int_array) {
+        continue;
+      }
+
+      signal_stored.int_array_value = temp_value;
+      Serial.print(signal_stored.int_array_name[i]);
+      Serial.print(": (");
+      for (int value : signal_stored.int_array_value) {
+        Serial.printf("%u, ", static_cast<int>(value));
+      }
+      Serial.print("), ");
+    }
+
+    // Update double array signals
+    for (int i = 0; i < signal_count_double_array; i++) {
+      const char* name = signal_stored.double_array_name[i].c_str();
+      JsonVariantConst received_value = command[name];
+      if (signal_stored.double_array_direction[i] == 0 || received_value.isUnbound()) {
+        continue;
+      }
+
+      if (!received_value.is<JsonArrayConst>()) {
+        Serial.printf("Invalid array '%s': expected a JSON array\n", name);
+        continue;
+      }
+
+      std::vector<double> temp_value;
+      JsonArrayConst received_doubles = received_value.as<JsonArrayConst>();
+      temp_value.reserve(received_doubles.size());
+
+      bool valid_double_array = true;
+      for (JsonVariantConst double_value : received_doubles) {
+        if (!double_value.is<double>()) {
+          Serial.printf("Invalid double array '%s': each value must be a double value\n", name);
+          valid_double_array = false;
+          break;
+        }
+        temp_value.push_back(double_value.as<double>());
+      }
+
+      if (!valid_double_array) {
+        continue;
+      }
+
+      signal_stored.double_array_value = temp_value;
+      Serial.print(signal_stored.double_array_name[i]);
+      Serial.print(": (");
+      for (double value : signal_stored.double_array_value) {
+        Serial.printf("%f, ", static_cast<double>(value));
+      }
+      Serial.print("), ");
+    }
+
+    // Update string array signals
+    for (int i = 0; i < signal_count_string_array; i++) {
+      const char* name = signal_stored.string_array_name[i].c_str();
+      JsonVariantConst received_value = command[name];
+      if (signal_stored.string_array_direction[i] == 0 || received_value.isUnbound()) {
+        continue;
+      }
+
+      if (!received_value.is<JsonArrayConst>()) {
+        Serial.printf("Invalid array '%s': expected a JSON array\n", name);
+        continue;
+      }
+
+      std::vector<String> temp_value;
+      JsonArrayConst received_strings = received_value.as<JsonArrayConst>();
+      temp_value.reserve(received_strings.size());
+
+      bool valid_string_array = true;
+      for (JsonVariantConst string_value : received_strings) {
+        if (!string_value.is<String>()) {
+          Serial.printf("Invalid string array '%s': each value must be a string value\n", name);
+          valid_string_array = false;
+          break;
+        }
+        temp_value.push_back(string_value.as<String>());
+      }
+
+      if (!valid_string_array) {
+        continue;
+      }
+
+      signal_stored.string_array_value = temp_value;
+      Serial.print(signal_stored.string_array_name[i]);
+      Serial.print(": (");
+      for (String value : signal_stored.string_array_value) {
+        Serial.print(static_cast<String>(value));
+        Serial.print(", ");
+      }
+      Serial.print("), ");
+    }
 
     Serial.println();
 
@@ -401,10 +679,10 @@ static void handleFrame(const uint8_t* data, size_t len) {
       Serial.printf(": %i, ", signal_stored.int_value[i]);
     }
 
-    // Floats
-    for (int i = 0; i < signal_count_float; i++) {
-      Serial.print(signal_stored.float_name[i]);
-      Serial.printf(": %f, ", signal_stored.float_value[i]);
+    // doubles
+    for (int i = 0; i < signal_count_double; i++) {
+      Serial.print(signal_stored.double_name[i]);
+      Serial.printf(": %.17g, ", signal_stored.double_value[i]);
     }
 
     // Strings
@@ -414,14 +692,62 @@ static void handleFrame(const uint8_t* data, size_t len) {
     }
     Serial.println();
 
-    /*
-    // Bytes
+    // Byte arrays
     for (int i = 0; i < signal_count_byte_array; i++) {
       Serial.print(signal_stored.byte_array_name[i]);
-      Serial.printf(": %i, ", signal_stored.byte_array_value[i]);
+      Serial.print(": (");
+
+      for (int j = 0; j < signal_stored.byte_array_value.size(); j++) {
+          Serial.printf("%i, ", signal_stored.byte_array_value[j]);
+      }
+      Serial.print("), ");
     }
+
+    // Bool arrays
+    for (int i = 0; i < signal_count_bool_array; i++) {
+      Serial.print(signal_stored.bool_array_name[i]);
+      Serial.print(": (");
+
+      for (int j = 0; j < signal_stored.bool_array_value.size(); j++) {
+          Serial.printf("%s, ", signal_stored.bool_array_value[j] ? "true" : "false");
+      }
+      Serial.print("), ");
+    }
+
+    // Int arrays
+    for (int i = 0; i < signal_count_int_array; i++) {
+      Serial.print(signal_stored.int_array_name[i]);
+      Serial.print(": (");
+
+      for (int j = 0; j < signal_stored.int_array_value.size(); j++) {
+          Serial.printf("%i, ", signal_stored.int_array_value[j]);
+      }
+      Serial.print("), ");
+    }
+
+    // double arrays
+    for (int i = 0; i < signal_count_double_array; i++) {
+      Serial.print(signal_stored.double_array_name[i]);
+      Serial.print(": (");
+
+      for (int j = 0; j < signal_stored.double_array_value.size(); j++) {
+          Serial.printf("%f, ", signal_stored.double_array_value[j]);
+      }
+      Serial.print("), ");
+    }
+
+    // String arrays
+    for (int i = 0; i < signal_count_string_array; i++) {
+      Serial.print(signal_stored.string_array_name[i]);
+      Serial.print(": (");
+
+      for (int j = 0; j < signal_stored.string_array_value.size(); j++) {
+          Serial.printf("%s, ", signal_stored.string_array_value[j]);
+      }
+      Serial.print("), ");
+    }
+
     Serial.println();
-    */
   }
 }
 
@@ -443,7 +769,7 @@ static void onWsEvent(WStype_t type, uint8_t* payload, size_t len) {
       break;
     case WStype_TEXT:
       // This is positioned here to allow station_state to become STATION_BUSY when dispensing
-      if (signal_stored.string_value[SIGNAL_MAINTENANCE] == "1") {
+      if (signal_stored.bool_value[SIGNAL_MAINTENANCE] == 1) {
         station_state = STATION_MAINTENANCE;
       }
       else {
@@ -490,15 +816,15 @@ void loop_dispensing() {
   buttonState = digitalRead(buttonPin);
 
   if (buttonState == 1       && status_msg["state"].as<uint8_t>() != STATION_BUSY 
-      || signal_stored.string_value[SIGNAL_DISPENSE] == "1" && status_msg["state"].as<uint8_t>() != STATION_BUSY) {
+      || signal_stored.bool_value[SIGNAL_DISPENSE] == 1 && status_msg["state"].as<uint8_t>() != STATION_BUSY) {
     // ||signal_stored[1] == "1" && status_msg["state"].as<uint8_t>() != STATION_BUSY
     past_LedState = status_msg["state"].as<uint8_t>();
-    signal_stored.string_value[SIGNAL_DISPENSE] = "1";
+    signal_stored.bool_value[SIGNAL_DISPENSE] = 1;
     Serial.println("Station state temporarily set to BUSY; Dispensing");
   }
 
   // The dispensing process activates when the station state is STATION_BUSY.
-  if (signal_stored.string_value[SIGNAL_DISPENSE] == "1") {
+  if (signal_stored.bool_value[SIGNAL_DISPENSE] == 1) {
     station_state = STATION_BUSY;
     constructStatusMsg(status_msg, station_state);
 
@@ -524,7 +850,7 @@ void loop_dispensing() {
       }
       else {
         dispensing = true;
-        signal_stored.string_value[SIGNAL_DISPENSE] = "0";
+        signal_stored.bool_value[SIGNAL_DISPENSE] = 0;
         signal_stored.string_value[SIGNAL_DISPENSING_SIDE] = "B";
         constructStatusMsg(status_msg, past_LedState);
         Serial.println("PCB dispensing complete (side A)");
@@ -553,7 +879,7 @@ void loop_dispensing() {
       }
       else {
         dispensing = true;
-        signal_stored.string_value[SIGNAL_DISPENSE] = "0";
+        signal_stored.bool_value[SIGNAL_DISPENSE] = 0;
         signal_stored.string_value[SIGNAL_DISPENSING_SIDE] = "A";
         constructStatusMsg(status_msg, past_LedState);
         Serial.println("PCB dispensing complete (side B)");
@@ -630,16 +956,19 @@ void loop() {
 
       // Publish status message every PUB_PERIOD_US microseconds
       if (wsReady && (int32_t)(micros() - nextPubUs) >= 0) {
-        char payload[1024];
+        String payload;
+        payload.reserve(measureJson(status_msg));
+        serializeJson(status_msg, payload);
+        //char payload[1024];
         pubSeq++;
-        size_t len = serializeJson(status_msg, payload, sizeof(payload));
+        //size_t len = serializeJson(status_msg, payload, sizeof(payload));
         sentUs[pubSeq % 32] = micros();
         
         auto text = String(
           "{\"id\":") + 
           pubSeq + 
           ",\"kind\":\"publish\",\"capability\":\"/station_esp/a401326602484881b0a2dae3b7a99bff/return\",\"payload\":" + 
-          String(payload, len) +
+          payload +
           "}";
         ws.sendTXT(text); // auto res = ws.sendTXT(text);
         //Serial.printf("pub: seq=%u len=%u res=%d\n", pubSeq, len, res);

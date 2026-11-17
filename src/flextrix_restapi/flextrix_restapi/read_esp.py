@@ -3,11 +3,11 @@
 import rclpy
 from rclpy.node import Node
 
-from std_msgs.msg import String
-from flextrix_msgs.msg import StationStatus, ParamValue # , PmcStatus, XbotStatusArray
+from flextrix_msgs.msg import StationStatus #, ParamValue # , PmcStatus, XbotStatusArray
 
-from rclpy_message_converter import json_message_converter, message_converter
-import json
+from rclpy_message_converter import message_converter
+
+from rcl_interfaces.msg import ParameterType
 
 class ReadESP(Node):
     def __init__(self):
@@ -17,73 +17,61 @@ class ReadESP(Node):
                     StationStatus, "/station_esp/a401326602484881b0a2dae3b7a99bff/return", self.status_callback, 10
         )
 
-        self.current_ParamValue = ParamValue()
+        self.mylist = list()
 
     def status_callback(self, msg):
         self.log_station_status("/station_esp/a401326602484881b0a2dae3b7a99bff/return", msg)
 
     def log_station_status(self, topic, msg):
-        message_json = json_message_converter.convert_ros_message_to_json(msg)
         message_dict = message_converter.convert_ros_message_to_dictionary(msg)
-        #self.get_logger().info(f"Time: {message_dict['stamp']}, \t State: {message_dict['state']}") # Received {topic}: 
+        value_fields = {
+            ParameterType.PARAMETER_BOOL: "bool_value",
+            ParameterType.PARAMETER_INTEGER: "integer_value",
+            ParameterType.PARAMETER_DOUBLE: "double_value",
+            ParameterType.PARAMETER_STRING: "string_value",
+            ParameterType.PARAMETER_BYTE_ARRAY: "byte_array_value",
+            ParameterType.PARAMETER_BOOL_ARRAY: "bool_array_value",
+            ParameterType.PARAMETER_INTEGER_ARRAY: "integer_array_value",
+            ParameterType.PARAMETER_DOUBLE_ARRAY: "double_array_value",
+            ParameterType.PARAMETER_STRING_ARRAY: "string_array_value",
+        }
 
-        message_bool = [False] * 1
-        for i in range(0,1):
-            self.current_ParamValue.type = message_dict["signals"][i]["value"]["type"]
-            self.current_ParamValue.bool_value = message_dict["signals"][i]["value"]["bool_value"]
-        
-            message_bool[i] = self.current_ParamValue.bool_value
+        self.mylist.clear()
 
-        message_int = [0] * 1
-        for i in range(0,1):
-            self.current_ParamValue.type = message_dict["signals"][i+1]["value"]["type"]
-            self.current_ParamValue.integer_value = message_dict["signals"][i+1]["value"]["integer_value"]
-                
-            message_int[i] = self.current_ParamValue.integer_value
+        for signal in message_dict["signals"]:
+            parameter_value = signal["value"]
+            parameter_type = parameter_value["type"]
 
-        message_float = [0.0] * 1
-        for i in range(0,1):
-            self.current_ParamValue.type = message_dict["signals"][i+2]["value"]["type"]
-            self.current_ParamValue.float_value = message_dict["signals"][i+2]["value"]["float_value"]
-                        
-            message_float[i] = self.current_ParamValue.float_value
-        
-        message_string = [""] * 3
-        for i in range(0,3):
-            self.current_ParamValue.type = message_dict["signals"][i+3]["value"]["type"]
-            self.current_ParamValue.string_value = message_dict["signals"][i+3]["value"]["string_value"]
+            if parameter_type == ParameterType.PARAMETER_NOT_SET:
+                signal_value = None
+            else:
+                try:
+                    value_field = value_fields[parameter_type]
+                except KeyError as error:
+                    raise ValueError(
+                        f"Unsupported parameter type {parameter_type} "
+                        f"for signal {signal['name']!r}"
+                    ) from error
 
-            message_string[i] = self.current_ParamValue.string_value
+                if parameter_type == ParameterType.PARAMETER_BYTE_ARRAY:
+                    val = [list(parameter_value[value_field][i]) for i in range (len(parameter_value[value_field]))]
+                    self.mylist.append(val)
+                else:
+                    val = parameter_value[value_field]
+                    self.mylist.append(val)
+                #signal_value = parameter_value[value_field]
 
-        #message_char = [0] * 1
-        #for i in range(0,1):
-        #    self.current_ParamValue.type = message_dict["signals"][i+6]["value"]["type"]
-        #    self.current_ParamValue.char_value = message_dict["signals"][i+6]["value"]["char_value"]
-        
-        #    message_char[i] = self.current_ParamValue.char_value
+            #self.mylist.append(f"Received {topic} signal {signal['name']}: {signal_value}")
+            #self.mylist.append(f"{signal_value}")
 
-        #message_int_array = [0] * 1
-        #for i in range(0,1):
-        #    self.current_ParamValue.type = message_dict["signals"][i+5]["value"]["type"]
-        #    self.current_ParamValue.char_value = message_dict["signals"][i+5]["value"]["char_value"]
+        self.get_logger().info(f"{self.mylist}")
 
-        #    message_char[i] = self.current_ParamValue.char_value
-
-        self.get_logger().info(f"   {message_bool[0]}, \
-                                    {message_int[0]}, \
-                                    {message_float[0]}, \
-                                    {message_string[0]}, {message_string[1]}, {message_string[2]}, \
-                                       ") # {chr(message_char[0])}
-
-        #message = self.make_dispensing_side_message("1", "B")
-
-        #self.status_publisher.publish(message)
 
 def main(args=None):
     rclpy.init(args=args)
     node = ReadESP()
     try:
-        rclpy.spin(node)
+        rclpy.spin_once(node)
     finally:
         node.destroy_node()
         rclpy.shutdown()

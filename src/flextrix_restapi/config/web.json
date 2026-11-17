@@ -3,7 +3,8 @@
   "http": { "port": 9001, "sse": true, "cors": true },
   "expose": {
     "publish": { 
-      "/station_esp/a401326602484881b0a2dae3b7a99bff/return": "flextrix_msgs/msg/StationStatus" 
+      "/station_esp/a401326602484881b0a2dae3b7a99bff/return": "flextrix_msgs/msg/StationStatus",
+      "/station_esp/a401326602484881b0a2dae3b7a99bff/ack": "std_msgs/msg/String"
     },
     "subscribe": { 
       "/station_esp/a401326602484881b0a2dae3b7a99bff/cmd": "std_msgs/msg/String",
