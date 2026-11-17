@@ -84,5 +84,5 @@ flyway_els = create_flyway_els(PMC_CONFIG_PATH)
 
 urdf = modify_urdf(URDF_PATH, flyway_els)
 
-urdf.write(INSTALL_URDF_PATH, xml_declaration=True)
-urdf.write(URDF_PATH, xml_declaration=True)
+urdf.write(INSTALL_URDF_PATH, xml_declaration=True, encoding=None)
+urdf.write(URDF_PATH, xml_declaration=True, encoding=None)

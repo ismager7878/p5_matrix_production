@@ -60,7 +60,7 @@ class PythonNode(Node):
         self.status.capacity_values = capacity_values
         
         callback_group = ReentrantCallbackGroup()
-        self.timer = self.create_timer(1.0, self.publish_message, callback_group=callback_group)
+        self.timer = self.create_timer(0.1, self.publish_message, callback_group=callback_group)
         self.action_server = ActionServer(
             self,
             ActivateStation,

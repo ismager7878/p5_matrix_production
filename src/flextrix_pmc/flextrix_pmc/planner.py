@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 
+from webbrowser import get
+
 import rclpy
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.action.server import ServerGoalHandle
-from flextrix_msgs.msg import Order, Station, Phone, XbotStatusArray
+from flextrix_msgs.msg import Order, Station, Phone, XbotStatusArray, XbotStatus
 from flextrix_msgs.action import ActivateStation, NewOrder
 
 from pmclib import pmc_commands as pmc
 from pmclib import pmc_types as pm
 
+import xml.etree.ElementTree as ET
 import numpy as np
+
 
 import copy
 import datetime
@@ -158,12 +162,14 @@ def run_start_up_routine(withMasterShip = True) -> bool:
 class StationType:
     """Represents a station in the system."""
     
-    def __init__(self, station_id: str, status: int, position: list[int], supported_operations: list[int], cycle_time: float, capacity: dict[int, int] | None = None):
+    def __init__(self, station_id: str, status: int, position: list[float], rotation: int, supported_operations: list[int], cycle_time: float, capacity: dict[int, int] | None = None):
         self.station_id = station_id
         self.status = status
         self.position = position
+        self.rotation = rotation
         self.supported_operations = supported_operations
         self.cycle_time = cycle_time
+        self.xbot_id: int | None = None  # Will be set when a transfer is assigned to this station
         self.capacity = capacity or {}  # process type -> remaining stock, -1 or no entry means unlimited
 
 class ProcessType:
@@ -535,6 +541,10 @@ class Planner(Node):
         
         self.executing = False
         
+        self.TABLE_CONFIG_PATH = "/home/ws/src/flextrix_description/config/pmc_config.xml"
+        
+        self.non_station_grid: list[list[float]] = []
+       
         self.orders: list[OrderType] = []
                
         self.stations: list[StationType] = []
@@ -569,13 +579,15 @@ class Planner(Node):
             callback_group=self.callback_group
         )
         
-        self.xbots = []
+        self.xbots: list[XbotStatus] = []
         
         self.last_transfer_index = -1
         
-        self.local_transfers = []
-        self.active_transfers = []
-        self.next_transfer_block = []
+        
+        
+        self.local_transfers: list[list[TransferType]] = []
+        self.active_transfers: list[TransferType] = []
+        self.next_transfer_block: list[TransferType] = []
         
         self.station_subscribers = {}
         self.station_clients: dict[str, ActionClient] = {}  # station_id -> ActivateStation client
@@ -584,6 +596,53 @@ class Planner(Node):
         self.exectuion_loop = self.create_timer(0.1, self.exectution_loop)
         self.get_logger().info('Planner node has been started.')
         
+    def generate_non_station_grid(self):
+        tree = ET.parse(self.TABLE_CONFIG_PATH)
+        root = tree.getroot()
+        layout_el = root.find('./flw/layout')
+        
+        
+        if layout_el == None:
+            print("Could not finde layout element")
+            return
+        
+        row_el = layout_el.findall('./mapping/row/value')
+        
+        if row_el is None:
+            print("Could not find rows")
+            return
+        
+        flyways = []
+        
+        for index, col_el in enumerate(layout_el.findall('./mapping/col/value')):
+            col_num = int(col_el.text) if isinstance(col_el.text, str) else None
+            row = row_el[index]
+            row_num = int(row.text) if isinstance(row.text, str) and row != None else None
+            
+            if col_num != None and row_num != None:
+                flyways.append([col_num*0.24 + 0.12, row_num*0.24 + 0.12])
+                 
+        with self._lock:
+            station_positions = [s.position for s in self.stations]
+        
+            cells = []
+            
+            for flyway in flyways:
+                if not any((s_pos for s_pos in station_positions if self.inSquare(s_pos, flyway, 0.24))):
+                    
+                    bottom_left = [flyway[0] - 0.06, flyway[1] - 0.06]
+                    
+                    cells.append(bottom_left)
+                    cells.append([bottom_left[0] + 0.12, bottom_left[1]])
+                    cells.append([bottom_left[0], bottom_left[1] + 0.12])
+                    cells.append([bottom_left[0] + 0.12, bottom_left[1] + 0.12])
+                    
+            self.non_station_grid = cells
+            self.get_logger().info(f'Generated non-station grid with {len(cells)} cells.')
+
+        
+    def inSquare(self, pos: list[float], square_center: list[float], square_size: float) -> bool:
+        return pos[0] >= square_center[0] - square_size/2 and pos[0] <= square_center[0] + square_size/2 and pos[1] >= square_center[1] - square_size/2 and pos[1] <= square_center[1] + square_size/2
     
     def generate_next_transfer_block(self,  current_order: OrderType) -> None:
         """Generate the next block of transfers for the current order."""
@@ -596,14 +655,16 @@ class Planner(Node):
             self.get_logger().info(f'Order {current_order.order_nr} has completed all transfers.')
             self.orders.pop(0)
             self.last_transfer_index = -1
-            return 
+            self.next_transfer_block = []  # Already triggered, it must not be triggered again
+            self.local_transfers = []
+            return
         
         self.next_transfer_block = [t for t in current_order.plan if t.index == next_transfer_index]
         self.local_transfers = []
         
         for transfer in self.next_transfer_block:
             if transfer.local:
-                local_transfer = list(filter(lambda t: t.index == transfer.index and not t.local, self.next_transfer_block))
+                local_transfer = list(filter(lambda t: t.phone_serial == transfer.phone_serial and t.local, self.next_transfer_block))
                 self.local_transfers.append(local_transfer)
                 for local in local_transfer:
                     self.next_transfer_block.remove(local)
@@ -660,10 +721,32 @@ class Planner(Node):
                 local_postion = [0, 0]
             
             target_station = next((s for s in self.stations if s.station_id == transfer.to_station), None)
+            old_station = next((s for s in self.stations if s.station_id == transfer.from_station), None)
+            
             if(target_station is None):
                 self.get_logger().error(f'Target station {transfer.to_station} not found for transfer of phone {phone.serial_nr} in order {current_order.order_nr}.')
                 continue
             
+            if(target_station.xbot_id is not None and target_station.xbot_id != transfer.xbot_id and target_station.xbot_id not in [t.xbot_id for t in self.next_transfer_block]):
+                if target_station.status == Station.IDLE:
+                    self.get_logger().info(f"Xbot {target_station.xbot_id} at Station detected, moving out of the way")
+                    xbot_ids.append(target_station.xbot_id)
+                    
+                    free_cells = self.get_non_station_cells()
+                    if free_cells is None or len(free_cells) == 0:
+                        self.get_logger().error(f'No free cells available to move xbot {target_station.xbot_id} out of the way for transfer of phone {phone.serial_nr} in order {current_order.order_nr}.')
+                        continue
+                        
+                    station_postion = target_station.position
+                    
+                    sorted_cells = sorted(free_cells, key=lambda cell: np.linalg.norm(np.array(cell) - np.array(station_postion)))
+                    
+                    target_x_positions.append(sorted_cells[0][0])
+                    target_y_positions.append(sorted_cells[0][1])
+                else:
+                    self.get_logger().error(f'Target station {transfer.to_station} is occupied by xbot {target_station.xbot_id}, cannot move phone {phone.serial_nr} in order {current_order.order_nr}.')
+                    continue
+                
             # Station positions are 1-based flyway cells, each flyway is 0.240 m with its centre 0.120 m in from the corner.
             # The local position (e.g. a hole) is an offset in mm from that centre
             target_table_position = (np.array(target_station.position) + np.array(local_postion) / 1000).tolist()
@@ -677,7 +760,18 @@ class Planner(Node):
             self.active_transfers.append(transfer)
             self.update_new_phones_state(current_order)
             
+            if(old_station is not None and old_station.xbot_id == transfer.xbot_id):
+                old_station.xbot_id = None
+                
+                
+            if(target_station.xbot_id is None or target_station.xbot_id != transfer.xbot_id):
+                target_station.xbot_id = transfer.xbot_id
+            
         
+        if len(xbot_ids) == 0:
+            self.get_logger().info(f'No xbots to move in order {current_order.order_nr}.')
+            return
+
         self.get_logger().info(f'Triggering autodriver for {len(xbot_ids)} xbots in order {current_order.order_nr}.')
         for i, xbot_id in enumerate(xbot_ids):
             self.get_logger().info(f'  XBOT {xbot_id}: target position ({target_x_positions[i]:.3f}, {target_y_positions[i]:.3f})')
@@ -685,7 +779,16 @@ class Planner(Node):
         
         pmc.auto_driving_motion_si(len(xbot_ids), pm.ASYNCOPTIONS.MOVEALL, xbot_ids, target_x_positions, target_y_positions, False)
         
-            
+    
+    def get_non_station_cells(self) -> list[list[float]] | None:
+        cells = []
+                
+        for cell in self.non_station_grid:
+            if not any(self.inSquare(xbot_pos, cell, .22) for xbot_pos in [[x.position.pose.position.x, x.position.pose.position.y] for x in self.xbots]):
+                cells.append([cell[0], cell[1]])
+                                            
+        return cells
+
     def activate_station(self, transfer: TransferType, station_id: str | None = None) -> bool:
         """Ask a station to run a process, without blocking.
 
@@ -710,7 +813,7 @@ class Planner(Node):
         future = client.send_goal_async(goal)
         future.add_done_callback(lambda f: self.station_goal_response_callback(f, transfer, station_id))
         return True
-
+            
     def station_goal_response_callback(self, future, transfer: TransferType, station_id: str) -> None:
         """Station accepted or rejected the goal."""
         goal_handle = future.result()
@@ -765,18 +868,90 @@ class Planner(Node):
                 return
             
             if len(self.next_transfer_block) == 0:
+                    if len(self.active_transfers) == 0 and not self.xbots_ready_for_autodrive():
+                        return  # The first block is triggered right after it is generated, so wait until it can be
                     self.generate_next_transfer_block(current_order)
                     if len(self.next_transfer_block) > 0 and len(self.active_transfers) == 0:
                         self.trigger_autodrive_for_transfer_block(current_order)
+                        self.generate_next_transfer_block(current_order)
                         return
             
-    
+            
             arrived_transfers = self.get_arrived_unfinished_transfers()
             
-            self.get_logger().info(f'Found {len(arrived_transfers)} arrived transfers for order {current_order.order_nr}.')
-
             
-                        
+            
+            
+            for transfer in arrived_transfers:
+                self.get_logger().info(f'Transfer {transfer.index} of phone {transfer.phone_serial} has arrived at station {transfer.to_station}.')
+                if not self.activate_station(transfer):
+                    self.get_logger().error(f'Failed to activate station {transfer.to_station} for transfer {transfer.index} of phone {transfer.phone_serial}.')
+                    continue
+                
+            finished_transfers = [t for t in self.active_transfers if t.state == TransferType.DONE]
+
+            if self.next_transfer_ready(current_order) and self.xbots_ready_for_autodrive():
+                self.get_logger().info(f'Previous transfers of all xbots in block {self.last_transfer_index} for order {current_order.order_nr} are done.')
+                self.active_transfers = [t for t in self.active_transfers if t not in finished_transfers]
+                self.trigger_autodrive_for_transfer_block(current_order)
+                self.generate_next_transfer_block(current_order)
+                return
+            
+            
+
+
+    def xbots_ready_for_autodrive(self) -> bool:
+        """MOVEALL autodriving may move every xbot out of the way, so the PMC rejects it (WRONGXBOTSTATE) while any xbot is not idle."""
+        not_idle = [x.xbot_id for x in self.xbots if x.status != pm.XBOTSTATE.XBOT_IDLE]
+        if not_idle:
+            self.get_logger().info(f'Waiting for xbots {not_idle} to become idle before the next autodrive.', throttle_duration_sec=2.0)
+            return False
+        return len(self.xbots) > 0
+
+    def previous_transfer_of_xbot(self, order: OrderType, transfer: TransferType) -> TransferType | None:
+        """The transfer this transfer's xbot did right before it in the plan, or None if it is the xbot's first."""
+        previous = [t for t in order.plan if t.xbot_id == transfer.xbot_id and not t.local and t.index < transfer.index]
+        return max(previous, key=lambda t: t.index) if previous else None
+
+    def next_transfer_ready(self, order: OrderType) -> bool:
+        """True when every xbot in the next block has finished its previous transfer, so it can move on.
+
+        Checked per xbot against the plan, not against active_transfers: a transfer that finished while an earlier
+        block was waiting is pruned from active_transfers, but its state stays DONE in the plan. Per xbot also covers
+        a reused xbot, whose new phone has no from_station while the xbot is still unloading the previous phone.
+        """
+        if len(self.next_transfer_block) == 0:
+            return False
+
+        block_xbots = {t.xbot_id for t in self.next_transfer_block}
+        waiting = []
+        for transfer in self.next_transfer_block:
+            previous = self.previous_transfer_of_xbot(order, transfer)
+            if previous is not None and previous.state != TransferType.DONE:
+                waiting.append(f'xbot {transfer.xbot_id} (phone {previous.phone_serial} at {previous.to_station})')
+
+            # The target station must be free, held by an xbot that moves in this block, or held by an xbot that can be
+            # pushed out of the way (station idle). Otherwise trigger_autodrive_for_transfer_block would skip the transfer
+            # and it would never finish, so wait for the station instead
+            target_station = next((s for s in self.stations if s.station_id == transfer.to_station), None)
+            if target_station is None:
+                continue
+            occupant = target_station.xbot_id
+            if occupant is None or occupant == transfer.xbot_id or occupant in block_xbots:
+                continue
+            
+            target_station_xbot = next((x for x in self.xbots if x.xbot_id == target_station.xbot_id), None)
+            
+            if target_station_xbot != None and target_station_xbot.status != pm.XBOTSTATE.XBOT_IDLE:
+                waiting.append(f'Xbots not idle')
+            
+            if target_station.status != Station.IDLE:
+                waiting.append(f'station {target_station.station_id} (busy with xbot {occupant}, needed by xbot {transfer.xbot_id})')
+
+        if waiting:
+            self.get_logger().info(f'Block {self.last_transfer_index} is waiting for {", ".join(waiting)} to finish.', throttle_duration_sec=2.0)
+            return False
+        return True
             
             
     def xbot_status_callback(self, msg: XbotStatusArray) -> None:
@@ -856,14 +1031,14 @@ class Planner(Node):
                         
             for i, station in enumerate(self.stations):
                 if station.station_id == msg.station_id:
-                    self.stations[i] = StationType(
-                        station_id=msg.station_id,
-                        status=msg.status,
-                        position=global_station_position,
-                        supported_operations=[int(op) for op in msg.supported_operations],
-                        cycle_time=msg.cycle_time,
-                        capacity=capacity
-                    )
+                    self.stations[i].station_id=msg.station_id
+                    self.stations[i].status=msg.status
+                    self.stations[i].rotation=msg.rotation
+                    self.stations[i].position=global_station_position
+                    self.stations[i].supported_operations=[int(op) for op in msg.supported_operations]
+                    self.stations[i].cycle_time=msg.cycle_time
+                    self.stations[i].capacity=capacity
+                    
                     break
         else:
             self.get_logger().info(f'Adding new station {msg.station_id} with status {msg.status}')
@@ -891,18 +1066,23 @@ class Planner(Node):
                 zone_id = 100-self.zone_id_offset
                 self.zone_id_offset += 1
                 
+                self.station_zones[msg.station_id] = zone_id
+                
                 pmc.define_zone(zone_id, global_bl_margin[0], global_bl_margin[1], global_tr_margin[0], global_tr_margin[1])
-                pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.BUILD_FENCE)
+                #pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.BUILD_FENCE)
             self.stations.append(
                 StationType(
                     station_id=msg.station_id,
                     status=msg.status,
                     position=global_station_position,
+                    rotation=msg.rotation,
                     supported_operations=[int(op) for op in msg.supported_operations],
                     cycle_time=msg.cycle_time,
                     capacity=capacity
                 )
             )
+            
+            self.generate_non_station_grid()
             
             
     
@@ -980,12 +1160,6 @@ class Planner(Node):
         return self.make_result(True, NewOrder.Result.SUCCESS, f"Order {order_nr} completed successfully.")    
             
                
-        
-    def plan_order(self, order: Order):
-        """Placeholder: compute a plan (station sequence / mover routes) for the order."""
-        # TODO: implement planning
-        return []
-
     def execute_plan(self, plan, goal_handle) -> bool:
         """Placeholder: execute the plan, publishing feedback along the way."""
         # TODO: implement execution, check goal_handle.is_cancel_requested between steps

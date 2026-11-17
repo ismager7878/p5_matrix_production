@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 
 from launch import LaunchDescription
-from launch_ros.actions import Nodec c
+from launch_ros.actions import Node
 
 from flextrix_msgs.msg import Station
 
 
 COVER_STOCK = 20  # covers of each colour a cover station starts with
-c
 
 def cover_station(colors: list[str], cycle_time: float, position: list[int], rotation: int=0) -> dict:
     """Cover station that mounts back and front covers in the given colours and unloads phones."""
@@ -31,7 +30,7 @@ STATIONS = {
     'pcb': {'supported_operations': [Station.MOUNT_PCB], 'capacity_keys': [Station.MOUNT_PCB], 'capacity_values': [50],'cycle_time': 1.0, 'position': [3, 2], 'rotation': 90, 'operation_margins': '15,15,15,15'},  # 10cm margin on all sides
     'fuse': {'supported_operations': [Station.MOUNT_FUSE], 'capacity_keys': [Station.MOUNT_FUSE], 'capacity_values': [100], 'cycle_time': 1.0, 'position': [3, 3], 'operation_margins': '40,0,0,0', 'rotation': 90},  # 10cm margin on all sides
     'inspection': {'supported_operations': [Station.INSPECTION], 'cycle_time': 0.3, 'position': [2, 1]},
-    'laser': {'supported_operations': [Station.LASER], 'cycle_time': 1.0, 'position': [1, 2], 'operation_margins': '42,21,24,21', 'rotation': -90},
+    'laser': {'supported_operations': [Station.LASER], 'cycle_time': 1.0, 'position': [1, 2], 'operation_margins': '48,28,48,28', 'rotation': -90},
 }
 
 

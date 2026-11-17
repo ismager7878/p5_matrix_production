@@ -43,9 +43,13 @@
   </PMCIPConfig>
  </sys>
  <mm>
-  <max_mover>5</max_mover>
+  <max_mover>9</max_mover>
   <detection_type>-1</detection_type>
   <mover_type>
+   <value>0</value>
+   <value>0</value>
+   <value>0</value>
+   <value>0</value>
    <value>0</value>
    <value>0</value>
    <value>0</value>
@@ -59,8 +63,16 @@
     <value>0.120000</value>
     <value>0.120000</value>
     <value>0.360000</value>
+    <value>0.360000</value>
+    <value>0.360000</value>
+    <value>0.360000</value>
+    <value>0.600000</value>
    </x>
    <y>
+    <value>0.120000</value>
+    <value>0.360000</value>
+    <value>0.600000</value>
+    <value>0.840000</value>
     <value>0.120000</value>
     <value>0.360000</value>
     <value>0.600000</value>
