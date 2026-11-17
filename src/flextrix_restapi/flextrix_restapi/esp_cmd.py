@@ -40,7 +40,7 @@ class ESP_cmd(Node):
                 f"Published command {self.command_id}; waiting for ESP32 acknowledgement"
             )
 
-    def ack_callback(self, msg):
+    def ack_callback(self, msg: String):
         try:
             acknowledgement = json.loads(msg.data)
         except json.JSONDecodeError as error:
@@ -48,7 +48,9 @@ class ESP_cmd(Node):
             return
 
         if not isinstance(acknowledgement, dict):
-            self.get_logger().warning("Received invalid ESP32 acknowledgement: expected an object")
+            self.get_logger().warning(
+                "Received invalid ESP32 acknowledgement: expected an object"
+            )
             return
 
         if acknowledgement.get("command_id") == self.command_id:
@@ -105,7 +107,8 @@ def main(args=None):
     rclpy.init(args=args)
     node = ESP_cmd()
     try:
-        rclpy.spin_once(node)
+        while rclpy.ok() and node.command_pending:
+            rclpy.spin_once(node, timeout_sec=1.0)
     finally:
         node.destroy_node()
         rclpy.shutdown()

@@ -9,24 +9,6 @@
 #define LED_PIN 8
 #define LED_COUNT 1
 
-// Pin definitions
-const int buttonPin = 2;  // the number of the pushbutton pin
-const int servoPin_1 = 11; // Servo pin 1
-const int servoPin_2 = 10; // Servo pin 2
-
-// Servo position variables
-int pos1 = 0;    // variable to store the servo position
-const int POS_A = 0; // The start position of each servo motor
-const int POS_B = 110; // The destination of each servo motor
-
-bool dispensing = true; // Indicates if the station is currently dispensing the PCB downward (true) or upward (false)
-uint8_t station_state = 255; // Indicates the state of the station
-
-int buttonState = 0;  // variable for reading the pushbutton status
-
-const int freq = 50;
-const int resolution = 14; // WHAT DOES THIS DO???
-
 // WiFi and WebSocket configuration
 const char* stationID = "a4013266-0248-4881-b0a2-dae3b7a99bff";
 const char* SSID = "TP-Link_285E";
@@ -34,7 +16,25 @@ const char* PASS = "gruppe543";
 const char* SERVER = "192.168.0.106";
 const uint16_t WS_PORT = 9000;
 
-const uint32_t PUB_PERIOD_US = 500000;
+const uint32_t PUB_PERIOD_US = 10000; // 500000; // Send WIFI message every 10ms (0.01s)
+
+// Pin definitions
+const int buttonPin = 2;  // the number of the pushbutton pin
+const int servoPin_1 = 11; // Servo pin 1
+const int servoPin_2 = 10; // Servo pin 2
+
+// Servo position variables
+int pos1 = 0;    // variable to store the servo position
+const int POS_START = 0; // The start position of each servo motor
+const int POS_END = 110; // The destination of each servo motor
+
+bool dispensing = true; // Indicates if the station is currently dispensing the PCB downward (true) or upward (false)
+uint8_t station_state = 255; // Indicates the state of the station
+
+int buttonState = 0;  // variable for reading the pushbutton status
+
+const int freq = 50;
+const int resolution = 14;
 
 const char* WS_PATH = "/capability";
 bool wsReady = false;
@@ -253,6 +253,9 @@ static void ledOn(uint8_t state) {
   strip.show();
 }
 
+// Build the JSON status payload sent to the server. This describes the station's
+// identity, state, supported operations and the current values of all signals so
+// the controller can decide whether to accept new commands or report a fault.
 static void constructStatusMsg(JsonDocument &doc, uint8_t state) {
   ledOn(state);
 
@@ -383,6 +386,28 @@ static void constructStatusMsg(JsonDocument &doc, uint8_t state) {
   }
 }
 
+static void publishCommandAck(const char* commandId) {
+  JsonDocument acknowledgement;
+  acknowledgement["command_id"] = commandId;
+
+  String acknowledgementData;
+  serializeJson(acknowledgement, acknowledgementData);
+
+  JsonDocument frame;
+  frame["id"] = "command_ack";
+  frame["kind"] = "publish";
+  frame["capability"] = "/station_esp/a401326602484881b0a2dae3b7a99bff/ack";
+  frame["payload"]["data"] = acknowledgementData;
+
+  String text;
+  serializeJson(frame, text);
+  ws.sendTXT(text);
+}
+
+// All incoming WebSocket payloads are parsed here. The frame may contain an ACK for
+// a previously sent publish, an error report, or a command object that updates local
+// signal values. Each command is validated before it is applied so an invalid array or
+// type does not corrupt the station state.
 static void handleFrame(const uint8_t* data, size_t len) {
   static JsonDocument doc;
   doc.clear();
@@ -416,6 +441,12 @@ static void handleFrame(const uint8_t* data, size_t len) {
     if (err) {
       Serial.printf("Invalid command JSON: %s\n", data_temp);
       return;
+    }
+    const char* commandId = nullptr;
+    if (!command["command_id"].is<const char*>()) {
+      Serial.println("Command is missing a valid command_id; acknowledgement not sent");
+    } else {
+      commandId = command["command_id"].as<const char*>();
     }
 
     // Update signal values if they are set to anything but input
@@ -690,7 +721,6 @@ static void handleFrame(const uint8_t* data, size_t len) {
       Serial.print(signal_stored.string_name[i]);
       Serial.printf(": %s, ", signal_stored.string_value[i]);
     }
-    Serial.println();
 
     // Byte arrays
     for (int i = 0; i < signal_count_byte_array; i++) {
@@ -748,20 +778,32 @@ static void handleFrame(const uint8_t* data, size_t len) {
     }
 
     Serial.println();
+    if (commandId != nullptr) {
+      publishCommandAck(commandId);
+    }
   }
 }
 
+// Triggers whenever the websocket receives a message from wifi
 static void onWsEvent(WStype_t type, uint8_t* payload, size_t len) {
   switch (type) {
-    case WStype_CONNECTED:
+    case WStype_CONNECTED: {
       Serial.println("Station state set to IDLE; ws connected");
       station_state = STATION_IDLE;
       wsReady = true;
 
-      ws.sendTXT(
-          "{\"id\":\"sub\",\"kind\":\"subscribe\",\"capability\":\""
-          "/station_esp/a401326602484881b0a2dae3b7a99bff/cmd\"}");
+      // This ensures the publisher stays connected by subscribing to the command
+      // channel for this station.
+      JsonDocument subscription;
+      subscription["id"] = "sub";
+      subscription["kind"] = "subscribe";
+      subscription["capability"] = "/station_esp/a401326602484881b0a2dae3b7a99bff/cmd";
+
+      String text;
+      serializeJson(subscription, text);
+      ws.sendTXT(text);
       break;
+    }
     case WStype_DISCONNECTED:
       Serial.println("Station state set to OFFLINE; ws disconnected");
       station_state = STATION_OFFLINE;
@@ -773,7 +815,8 @@ static void onWsEvent(WStype_t type, uint8_t* payload, size_t len) {
         station_state = STATION_MAINTENANCE;
       }
       else {
-        // At this point, this is safe to assume is the case
+        // In this section of code, it is safe to assume the following 
+        // because of the received websocket msg
         station_state = STATION_IDLE;
       }
 
@@ -792,26 +835,11 @@ static void onWsEvent(WStype_t type, uint8_t* payload, size_t len) {
   }
 }
 
-void setup() {
-  Serial.begin(115200);
-
-  // initialize pins
-  pinMode(buttonPin, INPUT);
-  pinMode(servoPin_1, OUTPUT);
-  pinMode(servoPin_2, OUTPUT);
-
-  // Use the LEDC peripheral to control the servo motors
-  ledcAttach(servoPin_1, freq, resolution);
-  ledcAttach(servoPin_2, freq, resolution);
-
-  // tell servo to go to position in variable 'pos'
-  servoWrite(servoPin_1, 180-pos1);
-  servoWrite(servoPin_2, pos1);
-
-  // Initialize the NeoPixel strip
-  strip.begin();
-}
-
+// A button press or an incoming dispense signal starts a cycle, the servo moves
+// in steps toward the configured end position, and once the end is reached the
+// station swaps sides and returns to its previous LED state. This keeps the 
+// physical motion independent from the WiFi task while still allowing remote commands
+// to trigger the same behavior.
 void loop_dispensing() {
   buttonState = digitalRead(buttonPin);
 
@@ -830,7 +858,7 @@ void loop_dispensing() {
 
     // The dispensing process with side A
     if (dispensing == true && signal_stored.string_value[SIGNAL_DISPENSING_SIDE] == "A") {
-      if (pos1 < POS_B) {
+      if (pos1 < POS_END) {
         servoWrite(servoPin_1, 180-pos1);
         //servoWrite(servoPin_2, pos1/2);
         pos1++;
@@ -842,7 +870,7 @@ void loop_dispensing() {
     }
 
     if (dispensing == false && signal_stored.string_value[SIGNAL_DISPENSING_SIDE] == "A") {
-      if (pos1 > POS_A) {
+      if (pos1 > POS_START) {
         servoWrite(servoPin_1, 180-pos1);
         //servoWrite(servoPin_2, pos1/2);
         pos1--;
@@ -859,7 +887,7 @@ void loop_dispensing() {
 
     // The dispensing process with side B
     if (dispensing == true && signal_stored.string_value[SIGNAL_DISPENSING_SIDE] == "B") {
-      if (pos1 < POS_B) {
+      if (pos1 < POS_END) {
         //servoWrite(servoPin_1, 180-pos1/2);
         servoWrite(servoPin_2, pos1);
         pos1++;
@@ -871,7 +899,7 @@ void loop_dispensing() {
     }
 
     if (dispensing == false && signal_stored.string_value[SIGNAL_DISPENSING_SIDE] == "B") {
-      if (pos1 > POS_A) {
+      if (pos1 > POS_START) {
         //servoWrite(servoPin_1, 180-pos1/2);
         servoWrite(servoPin_2, pos1);
         pos1--;
@@ -889,6 +917,9 @@ void loop_dispensing() {
   }
 }
 
+// Connect the ESP to the local WiFi network and then bring up the WebSocket client.
+// The firmware continues to run the dispense logic while the connection is still in
+// progress, which keeps the hardware responsive during startup and reconnection.
 void connect_to_wifi() {
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);  // before begin(): no modem sleep latency
@@ -899,7 +930,7 @@ void connect_to_wifi() {
   Serial.println("Connecting to Wifi...");
   while (WiFi.status() != WL_CONNECTED) {
     loop_dispensing();
-    delay(1); // Delay must be the same as depicted by 
+    delay(1);
   }
 
   Serial.println("\nWiFi connected!");
@@ -932,6 +963,29 @@ void connect_to_wifi() {
   ws.enableHeartbeat(15000, 3000, 2);
 }
 
+void setup() {
+  Serial.begin(115200);
+
+  // initialize pins
+  pinMode(buttonPin, INPUT);
+  pinMode(servoPin_1, OUTPUT);
+  pinMode(servoPin_2, OUTPUT);
+
+  // Use the LEDC peripheral to control the servo motors
+  ledcAttach(servoPin_1, freq, resolution);
+  ledcAttach(servoPin_2, freq, resolution);
+
+  // tell servo to go to position in variable 'pos'
+  servoWrite(servoPin_1, 180-pos1);
+  servoWrite(servoPin_2, pos1);
+
+  // Initialize the NeoPixel strip
+  strip.begin();
+}
+
+// Keep the station state machine active, publishes status at a fixed interval when the 
+// WebSocket is ready, listens for incoming frames, and runs the mechanical dispense cycle
+// as a background action.
 void loop() {
   static uint32_t nextPubUs = micros();
   static uint32_t lastStatMs = millis();
@@ -954,20 +1008,20 @@ void loop() {
     // In this state, the station is getting reconfigured
     case STATION_MAINTENANCE:
 
-      // Publish status message every PUB_PERIOD_US microseconds
+      // Publish status message every PUB_PERIOD_US microseconds. This is done for stability
       if (wsReady && (int32_t)(micros() - nextPubUs) >= 0) {
+        
+        // Dynamically allocate space for wifi payload
         String payload;
         payload.reserve(measureJson(status_msg));
         serializeJson(status_msg, payload);
-        //char payload[1024];
         pubSeq++;
-        //size_t len = serializeJson(status_msg, payload, sizeof(payload));
         sentUs[pubSeq % 32] = micros();
         
         auto text = String(
-          "{\"id\":") + 
-          pubSeq + 
-          ",\"kind\":\"publish\",\"capability\":\"/station_esp/a401326602484881b0a2dae3b7a99bff/return\",\"payload\":" + 
+          "{\"id\":") +
+          pubSeq +
+          ",\"kind\":\"publish\",\"capability\":\"/station_esp/a401326602484881b0a2dae3b7a99bff/return\",\"payload\":" +
           payload +
           "}";
         ws.sendTXT(text); // auto res = ws.sendTXT(text);
@@ -977,23 +1031,12 @@ void loop() {
           nextPubUs = micros() + PUB_PERIOD_US;
         }
       }
+
       ws.loop(); // Send and receive using wifi
   }
 
   loop_dispensing();
   constructStatusMsg(status_msg, station_state);
-
-  /*
-  if (millis() - lastStatMs >= 1000) {
-    lastStatMs = millis();
-    // If ackCnt is non-zero, print the average and maximum latency of ACKs received in the last second
-    if (ackCnt) {
-      Serial.printf("ack: n=%u avg=%uus max=%uus\n", ackCnt, ackSum / ackCnt,
-                    ackMax);
-      ackCnt = ackSum = ackMax = 0;
-    }
-  }
-  */
 
   delay(1);
 }

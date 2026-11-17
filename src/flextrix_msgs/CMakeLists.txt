@@ -21,7 +21,6 @@ set(msg_files
   "msg/XbotStatusArray.msg"
   "msg/StationStatus.msg"
   "msg/SignalDescriptor.msg"
-  "msg/ParamValue.msg"
 )
 
 set(action_files

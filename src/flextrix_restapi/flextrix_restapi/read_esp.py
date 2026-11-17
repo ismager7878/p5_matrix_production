@@ -3,7 +3,7 @@
 import rclpy
 from rclpy.node import Node
 
-from flextrix_msgs.msg import StationStatus #, ParamValue # , PmcStatus, XbotStatusArray
+from flextrix_msgs.msg import StationStatus  # , PmcStatus, XbotStatusArray
 
 from rclpy_message_converter import message_converter
 
@@ -71,7 +71,7 @@ def main(args=None):
     rclpy.init(args=args)
     node = ReadESP()
     try:
-        rclpy.spin_once(node)
+        rclpy.spin(node)
     finally:
         node.destroy_node()
         rclpy.shutdown()
