@@ -763,6 +763,10 @@ class Planner(Node):
                     self.get_logger().error(f'Target station {transfer.to_station} is occupied by xbot {target_station.xbot_id}, cannot move phone {phone.serial_nr} in order {current_order.order_nr}.')
                     continue
                 
+            rot_matix = np.array([[np.cos(np.radians(target_station.rotation)), -np.sin(np.radians(target_station.rotation))],
+                                  [np.sin(np.radians(target_station.rotation)), np.cos(np.radians(target_station.rotation))]])
+            
+            local_postion = (rot_matix @ np.array(local_postion)).tolist()
             # Station positions are 1-based flyway cells, each flyway is 0.240 m with its centre 0.120 m in from the corner.
             # The local position (e.g. a hole) is an offset in mm from that centre
             target_table_position = (np.array(target_station.position) + np.array(local_postion) / 1000).tolist()
@@ -778,6 +782,10 @@ class Planner(Node):
             
             if(old_station is not None and old_station.xbot_id == transfer.xbot_id):
                 old_station.xbot_id = None
+                
+                zone_id = self.station_zones.get(old_station.station_id, None)
+                if zone_id is not None:
+                    pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.REMOVE_FENCE)
                 
                 
             if(target_station.xbot_id is None or target_station.xbot_id != transfer.xbot_id):
@@ -988,16 +996,15 @@ class Planner(Node):
                 
                 if(rotation is not None and xbot_rotation is not None and abs(rotation - xbot_rotation) > 0.1):
                     if(xbot_status.status == pm.XBOTSTATE.XBOT_IDLE):
-        
+                        rotation = float(rotation*np.pi/180)
                         self.get_logger().info(f'Xbot {xbot_status.xbot_id} is idle but its rotation {xbot_rotation:.1f}° does not match station {target_station.station_id} rotation {rotation:.1f}°, waiting for it to rotate.', throttle_duration_sec=2.0)
-                        pmc.short_axes_motion_si(2, xbot_status.xbot_id, pm.POSITIONMODE.ABSOLUTE, 0.001, 0, 0,  int(rotation*np.pi/180), 1, 1, 1, 1, pm.SHORTAXESCENTERMODE.XBOT_CENTER)
-                else:
-                    arrived_transfers.append(transfer)
+                        pmc.rotary_motion_p2p(2, xbot_status.xbot_id, pm.ROTATIONMODE.NO_ANGLE_WRAP, rotation, 50, 100, pm.POSITIONMODE.ABSOLUTE)
+                        continue  # Wait for the xbot to rotate before marking the transfer as arrived
                     
                 if xbot_status.status == pm.XBOTSTATE.XBOT_IDLE:
                     arrived_transfers.append(transfer)
                     
-            return arrived_transfers
+        return arrived_transfers
         
         
     def exectution_loop(self) -> None:
@@ -1029,10 +1036,12 @@ class Planner(Node):
                             self.generate_next_transfer_block(current_order)
                         return
             
-            
             arrived_transfers = self.get_arrived_unfinished_transfers()
             
-            self.update_local_transfers(arrived_transfers)    
+            self.activate_zones(arrived_transfers)
+        
+            
+            #self.update_local_transfers(arrived_transfers)    
             
             for transfer in arrived_transfers:
                 self.get_logger().info(f'Transfer {transfer.index} of phone {transfer.phone_serial} has arrived at station {transfer.to_station}.')
@@ -1050,8 +1059,29 @@ class Planner(Node):
                 return
             
             
-
-
+    def activate_zones(self, arrived_transfers: list[TransferType]) -> None:
+        for transfer in arrived_transfers:
+            if transfer.local:
+                continue
+            
+            station_id = transfer.to_station
+            zone_id = self.station_zones.get(station_id)
+            if zone_id is not None:
+                tries = 0
+                while tries < 3:
+                    try:
+                        pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.BUILD_FENCE)
+                        self.get_logger().info(f'Activated zone {zone_id} for station {station_id} after transfer {transfer.index} of phone {transfer.phone_serial}.')
+                        break
+                    except Exception as e:
+                        tries += 1
+                        self.get_logger().error(f'Error activating zone {zone_id} for station {station_id}: {e}. Retrying ({tries}/3).')
+                        #Delay before retrying
+                        time.sleep(.5)
+            else:
+                self.get_logger().error(f'No zone found for station {station_id} after transfer {transfer.index} of phone {transfer.phone_serial}.')
+                
+    
     def xbots_ready_for_autodrive(self) -> bool:
         """MOVEALL autodriving may move every xbot out of the way, so the PMC rejects it (WRONGXBOTSTATE) while any xbot is not idle."""
         not_idle = [x.xbot_id for x in self.xbots if x.status != pm.XBOTSTATE.XBOT_IDLE]
