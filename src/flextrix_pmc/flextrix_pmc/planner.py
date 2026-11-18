@@ -2,13 +2,18 @@
 
 from webbrowser import get
 
+from sympy import true
+
 import rclpy
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
-from rclpy.executors import MultiThreadedExecutor
+from rclpy.executors import MultiThreadedExecutor, Timer
 from rclpy.node import Node
 from rclpy.action.server import ServerGoalHandle
+#Import quterantion 
+from geometry_msgs.msg import Quaternion
 from flextrix_msgs.msg import Order, Station, Phone, XbotStatusArray, XbotStatus
+
 from flextrix_msgs.action import ActivateStation, NewOrder
 
 from pmclib import pmc_commands as pmc
@@ -290,7 +295,7 @@ class TransferType:
     PROCESSING = 2
     DONE = 3
     
-    def __init__(self, index: int, phone_serial: int, process_id: int, xbot_id: int, from_station = None, to_station = None, local = False):
+    def __init__(self, index: int, phone_serial: int, process_id: int, xbot_id: int, from_station = None, to_station = None, local = False, managed_by: str | None = None):
         self.index = index  # Will be set when the transfer is added to an order's plan
         self.xbot_id = xbot_id
         self.process_id = process_id
@@ -299,6 +304,8 @@ class TransferType:
         self.to_station = to_station
         self.state = TransferType.NOT_STARTED
         self.local = local
+        self.managed_by: str | None = None  # If this is a local transfer, the index of the managing transfer
+        self.locals_ready = False  # Whether local transfers can start (the managing transfer is done)
     
   
 class OrderType:
@@ -483,6 +490,7 @@ class OrderType:
                                 xbot_id=phone["xbot_id"],
                                 local=True,
                                 from_station=chosen_station["station"].station_id,
+                                managed_by=process_id
                             )
                         )
 
@@ -544,6 +552,10 @@ class Planner(Node):
         self.TABLE_CONFIG_PATH = "/home/ws/src/flextrix_description/config/pmc_config.xml"
         
         self.non_station_grid: list[list[float]] = []
+
+        # Before the first block every xbot is moved onto its own grid cell, so none starts on a station
+        self.xbots_parked = False
+        self.parking_targets: dict[int, list[float]] = {}  # xbot id -> cell it was sent to
        
         self.orders: list[OrderType] = []
                
@@ -552,6 +564,8 @@ class Planner(Node):
         
         self.station_zones: dict[str, int] = {}  # station_id -> zone number
         self.zone_id_offset = 0
+        
+        self.last_order_nr = -1
         
         self.load_and_match_processes()
         
@@ -582,8 +596,7 @@ class Planner(Node):
         self.xbots: list[XbotStatus] = []
         
         self.last_transfer_index = -1
-        
-        
+    
         
         self.local_transfers: list[list[TransferType]] = []
         self.active_transfers: list[TransferType] = []
@@ -594,6 +607,7 @@ class Planner(Node):
         self.station_updates_timer = self.create_timer(1.0, self.update_station_subscribers, callback_group=self.callback_group)
         
         self.exectuion_loop = self.create_timer(0.1, self.exectution_loop)
+
         self.get_logger().info('Planner node has been started.')
         
     def generate_non_station_grid(self):
@@ -693,10 +707,21 @@ class Planner(Node):
                 current_order.processing.append(phone)
                 current_order.queue.remove(phone)
                 self.get_logger().info(f'Phone {phone.serial_nr} has started processing in order {current_order.order_nr}.')
+                
+    
             
-    def trigger_autodrive_for_transfer_block(self, current_order: OrderType) -> None:
-        """Trigger autodriver for the current transfer block."""
-        
+    def trigger_autodrive_for_transfer_block(self, current_order: OrderType) -> bool:
+        """Trigger autodriver for the current transfer block.
+
+        Returns False without changing anything when an xbot has to make room at a station but there is no free cell
+        to park it, so the block is retried on the next tick instead of skipping a transfer.
+        """
+
+        # Pick every parking cell before touching any state, so a block either starts completely or not at all
+        pushes = self.plan_pushes()
+        if pushes is None:
+            return False
+
         xbot_ids = []
         target_x_positions = []
         target_y_positions = []
@@ -729,20 +754,11 @@ class Planner(Node):
             
             if(target_station.xbot_id is not None and target_station.xbot_id != transfer.xbot_id and target_station.xbot_id not in [t.xbot_id for t in self.next_transfer_block]):
                 if target_station.status == Station.IDLE:
-                    self.get_logger().info(f"Xbot {target_station.xbot_id} at Station detected, moving out of the way")
+                    cell = pushes[target_station.xbot_id]  # plan_pushes picked a cell for every xbot this branch moves
+                    self.get_logger().info(f"Xbot {target_station.xbot_id} at Station detected, moving out of the way to ({cell[0]:.3f}, {cell[1]:.3f})")
                     xbot_ids.append(target_station.xbot_id)
-                    
-                    free_cells = self.get_non_station_cells()
-                    if free_cells is None or len(free_cells) == 0:
-                        self.get_logger().error(f'No free cells available to move xbot {target_station.xbot_id} out of the way for transfer of phone {phone.serial_nr} in order {current_order.order_nr}.')
-                        continue
-                        
-                    station_postion = target_station.position
-                    
-                    sorted_cells = sorted(free_cells, key=lambda cell: np.linalg.norm(np.array(cell) - np.array(station_postion)))
-                    
-                    target_x_positions.append(sorted_cells[0][0])
-                    target_y_positions.append(sorted_cells[0][1])
+                    target_x_positions.append(cell[0])
+                    target_y_positions.append(cell[1])
                 else:
                     self.get_logger().error(f'Target station {transfer.to_station} is occupied by xbot {target_station.xbot_id}, cannot move phone {phone.serial_nr} in order {current_order.order_nr}.')
                     continue
@@ -770,16 +786,114 @@ class Planner(Node):
         
         if len(xbot_ids) == 0:
             self.get_logger().info(f'No xbots to move in order {current_order.order_nr}.')
-            return
+            return True
 
         self.get_logger().info(f'Triggering autodriver for {len(xbot_ids)} xbots in order {current_order.order_nr}.')
         for i, xbot_id in enumerate(xbot_ids):
             self.get_logger().info(f'  XBOT {xbot_id}: target position ({target_x_positions[i]:.3f}, {target_y_positions[i]:.3f})')
         
-        
-        pmc.auto_driving_motion_si(len(xbot_ids), pm.ASYNCOPTIONS.MOVEALL, xbot_ids, target_x_positions, target_y_positions, False)
-        
-    
+        while true:
+            try:
+                pmc.auto_driving_motion_si(len(xbot_ids), pm.ASYNCOPTIONS.MOVEALL, xbot_ids, target_x_positions, target_y_positions, False)
+                break
+            except Exception as e:
+                self.get_logger().error(f'Error occurred while moving xbots: {e}')
+        return True
+
+    def xbot_to_push(self, transfer: TransferType, target_station: StationType) -> int | None:
+        """The xbot that has to make room at the transfer's target station, or None if the station is free for it.
+
+        Not pushed: the transfer's own xbot, an xbot that moves in this block anyway, and an xbot whose station is still
+        busy (next_transfer_ready waits for that).
+        """
+        occupant = target_station.xbot_id
+        if occupant is None or occupant == transfer.xbot_id or occupant in [t.xbot_id for t in self.next_transfer_block]:
+            return None
+        if target_station.status != Station.IDLE:
+            return None
+        return occupant
+
+    def plan_pushes(self) -> dict[int, list[float]] | None:
+        """Pick a parking cell for every xbot that has to make room at a target station in the next block.
+
+        The free cells are worked out once, and each chosen cell is removed together with the cells next to it that an
+        xbot parked there would overlap, so two xbots in one block never get the same or touching cells.
+        Returns {xbot_id: [x, y]}, or None when there are not enough free cells (the block then waits).
+        """
+        free_cells = self.get_non_station_cells()
+        pushes: dict[int, list[float]] = {}
+
+        for transfer in self.next_transfer_block:
+            target_station = next((s for s in self.stations if s.station_id == transfer.to_station), None)
+            if target_station is None:
+                continue
+            occupant = self.xbot_to_push(transfer, target_station)
+            if occupant is None or occupant in pushes:
+                continue
+
+            if len(free_cells) == 0:
+                self.get_logger().info(f'No free cell to move xbot {occupant} away from station {target_station.station_id}, waiting.', throttle_duration_sec=2.0)
+                return None
+
+            cell = min(free_cells, key=lambda c: np.linalg.norm(np.array(c) - np.array(target_station.position)))
+            free_cells = [c for c in free_cells if not self.inSquare(c, cell, .22)]
+            pushes[occupant] = cell
+
+        return pushes
+
+    def park_all_xbots(self) -> None:
+        """Move every xbot onto its own grid cell before the first block, so no xbot starts on a station.
+
+        Xbots start wherever they were left (or at their home positions), which can be on a station the planner does not
+        know is occupied. Called every tick until done: it sends the move once, then waits until every xbot is idle at
+        its cell. Waiting for the position, not just IDLE, matters because the xbots still report IDLE for a moment
+        right after the command is sent.
+        """
+        if self.parking_targets:
+            positions = {x.xbot_id: (x.position.pose.position.x, x.position.pose.position.y, x.status) for x in self.xbots}
+            arrived = all(
+                xbot_id in positions
+                and positions[xbot_id][2] == pm.XBOTSTATE.XBOT_IDLE
+                and abs(positions[xbot_id][0] - cell[0]) < 0.002 and abs(positions[xbot_id][1] - cell[1]) < 0.002
+                for xbot_id, cell in self.parking_targets.items()
+            )
+            if arrived:
+                for station in self.stations:
+                    station.xbot_id = None  # Every xbot is on a grid cell now, so no station is occupied
+                self.xbots_parked = True
+                self.get_logger().info('All xbots are parked on the grid, starting the first block.')
+            return
+
+        if not self.xbots_ready_for_autodrive():
+            return
+        if len(self.non_station_grid) == 0:
+            self.get_logger().info('No grid cells yet, waiting for the stations before parking the xbots.', throttle_duration_sec=2.0)
+            return
+        if len(self.xbots) > 10:
+            self.get_logger().error(f'Cannot park {len(self.xbots)} xbots in one autodrive command (max 10).', throttle_duration_sec=2.0)
+            return
+
+        # Every xbot moves in this command, so all cells are candidates, including ones an xbot stands on now. Each xbot
+        # takes the free cell nearest to it, and that cell is removed so no two xbots get the same one
+        free_cells = list(self.non_station_grid)
+        targets: dict[int, list[float]] = {}
+        for xbot in sorted(self.xbots, key=lambda x: x.xbot_id):
+            if len(free_cells) == 0:
+                self.get_logger().error(f'Not enough grid cells to park {len(self.xbots)} xbots ({len(self.non_station_grid)} cells).', throttle_duration_sec=2.0)
+                return
+            position = np.array([xbot.position.pose.position.x, xbot.position.pose.position.y])
+            cell = min(free_cells, key=lambda c: np.linalg.norm(np.array(c) - position))
+            free_cells = [c for c in free_cells if not self.inSquare(c, cell, .22)]
+            targets[xbot.xbot_id] = cell
+
+        xbot_ids = list(targets)
+        self.get_logger().info(f'Parking {len(xbot_ids)} xbots on the grid before the first block.')
+        for xbot_id, cell in targets.items():
+            self.get_logger().info(f'  XBOT {xbot_id}: target position ({cell[0]:.3f}, {cell[1]:.3f})')
+
+        pmc.auto_driving_motion_si(len(xbot_ids), pm.ASYNCOPTIONS.MOVEALL, xbot_ids, [c[0] for c in targets.values()], [c[1] for c in targets.values()], False)
+        self.parking_targets = targets
+
     def get_non_station_cells(self) -> list[list[float]] | None:
         cells = []
                 
@@ -789,7 +903,7 @@ class Planner(Node):
                                             
         return cells
 
-    def activate_station(self, transfer: TransferType, station_id: str | None = None) -> bool:
+    def activate_station(self, transfer: TransferType, station_id: str | None = None, is_local_manager: bool = False) -> bool:
         """Ask a station to run a process, without blocking.
 
         Uses the transfer's target station unless station_id is given (local transfers have no to_station).
@@ -811,10 +925,10 @@ class Planner(Node):
 
         self.get_logger().info(f'Activating station {station_id}')
         future = client.send_goal_async(goal)
-        future.add_done_callback(lambda f: self.station_goal_response_callback(f, transfer, station_id))
+        future.add_done_callback(lambda f: self.station_goal_response_callback(f, transfer, station_id, is_local_manager))
         return True
             
-    def station_goal_response_callback(self, future, transfer: TransferType, station_id: str) -> None:
+    def station_goal_response_callback(self, future, transfer: TransferType, station_id: str, is_local_manager: bool) -> None:
         """Station accepted or rejected the goal."""
         goal_handle = future.result()
         if not goal_handle.accepted:
@@ -823,21 +937,34 @@ class Planner(Node):
 
         with self._lock:
             transfer.state = TransferType.PROCESSING
-        goal_handle.get_result_async().add_done_callback(lambda f: self.station_result_callback(f, transfer, station_id))
+        goal_handle.get_result_async().add_done_callback(lambda f: self.station_result_callback(f, transfer, station_id, is_local_manager))
 
-    def station_result_callback(self, future, transfer: TransferType, station_id: str) -> None:
+    def station_result_callback(self, future, transfer: TransferType, station_id: str, is_local_manager: bool) -> None:
         """Station finished the process."""
         result = future.result().result
         if not result.success:
             self.get_logger().error(f'Station {station_id} failed {transfer.process_id}: {result.message} (code {result.code})')
             return
-
+    
         with self._lock:
-            transfer.state = TransferType.DONE
+            if is_local_manager:
+                transfer.locals_ready = True
+            else:
+                transfer.state = TransferType.DONE
         self.get_logger().info(f'Station {station_id} finished {transfer.process_id}: {result.message}')
 
-    def update_local_transfers(self) -> None:
-        pass
+    def update_local_transfers(self, arrived_transfers: list[TransferType]) -> None:
+        for local_block in self.local_transfers:
+            arrived_manager = next((t for t in arrived_transfers if t.process_id == local_block[0].managed_by), None)
+            if arrived_manager is not None:
+                station_id = local_block[0].from_station
+                zone_id = self.station_zones.get(station_id)
+                pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.BUILD_FENCE)
+        
+            managing_transfer = next((t for t in self.active_transfers if t.index == local_block[0].managed_by), None)
+            if managing_transfer is None or managing_transfer.locals_ready is False:
+                continue  # The managing transfer is not done yet, so the local transfers cannot be done either
+        
     
     def get_arrived_unfinished_transfers(self) -> list[TransferType]:
         """Return a list of transfers that have arrived at their target station but are not yet done."""
@@ -848,9 +975,29 @@ class Planner(Node):
                 if xbot_status is None:
                     self.get_logger().error(f'No status for xbot {transfer.xbot_id}.')
                     continue
+                
+                target_station = next((s for s in self.stations if s.station_id == transfer.to_station), None)
+                if target_station is None:
+                    self.get_logger().error(f'No status for station {transfer.to_station}.')
+                    continue
+                
+                rotation = target_station.rotation
+                xbot_rotation = self.quat_to_yaw(xbot_status.position.pose.orientation) if xbot_status is not None else None
+                
+                self.get_logger().info(f'Xbot {xbot_status.xbot_id} is at position ({xbot_status.position.pose.position.x:.3f}, {xbot_status.position.pose.position.y:.3f}) with rotation {xbot_rotation:.1f}°; target station {target_station.station_id} has rotation {rotation:.1f}°.', throttle_duration_sec=2.0)
+                
+                if(rotation is not None and xbot_rotation is not None and abs(rotation - xbot_rotation) > 0.1):
+                    if(xbot_status.status == pm.XBOTSTATE.XBOT_IDLE):
+        
+                        self.get_logger().info(f'Xbot {xbot_status.xbot_id} is idle but its rotation {xbot_rotation:.1f}° does not match station {target_station.station_id} rotation {rotation:.1f}°, waiting for it to rotate.', throttle_duration_sec=2.0)
+                        pmc.short_axes_motion_si(2, xbot_status.xbot_id, pm.POSITIONMODE.ABSOLUTE, 0.001, 0, 0,  int(rotation*np.pi/180), 1, 1, 1, 1, pm.SHORTAXESCENTERMODE.XBOT_CENTER)
+                else:
+                    arrived_transfers.append(transfer)
+                    
                 if xbot_status.status == pm.XBOTSTATE.XBOT_IDLE:
                     arrived_transfers.append(transfer)
-        return arrived_transfers
+                    
+            return arrived_transfers
         
         
     def exectution_loop(self) -> None:
@@ -867,20 +1014,25 @@ class Planner(Node):
             if(current_order.status != NewOrder.Feedback.EXECUTING):
                 return
             
+            if current_order.order_nr != self.last_order_nr:
+                self.get_logger().info(f'Starting execution of order {current_order.order_nr}.')
+                self.park_all_xbots()
+                self.last_order_nr = current_order.order_nr
+                return
+            
             if len(self.next_transfer_block) == 0:
                     if len(self.active_transfers) == 0 and not self.xbots_ready_for_autodrive():
                         return  # The first block is triggered right after it is generated, so wait until it can be
                     self.generate_next_transfer_block(current_order)
                     if len(self.next_transfer_block) > 0 and len(self.active_transfers) == 0:
-                        self.trigger_autodrive_for_transfer_block(current_order)
-                        self.generate_next_transfer_block(current_order)
+                        if self.trigger_autodrive_for_transfer_block(current_order):
+                            self.generate_next_transfer_block(current_order)
                         return
             
             
             arrived_transfers = self.get_arrived_unfinished_transfers()
             
-            
-            
+            self.update_local_transfers(arrived_transfers)    
             
             for transfer in arrived_transfers:
                 self.get_logger().info(f'Transfer {transfer.index} of phone {transfer.phone_serial} has arrived at station {transfer.to_station}.')
@@ -893,8 +1045,8 @@ class Planner(Node):
             if self.next_transfer_ready(current_order) and self.xbots_ready_for_autodrive():
                 self.get_logger().info(f'Previous transfers of all xbots in block {self.last_transfer_index} for order {current_order.order_nr} are done.')
                 self.active_transfers = [t for t in self.active_transfers if t not in finished_transfers]
-                self.trigger_autodrive_for_transfer_block(current_order)
-                self.generate_next_transfer_block(current_order)
+                if self.trigger_autodrive_for_transfer_block(current_order):
+                    self.generate_next_transfer_block(current_order)
                 return
             
             
@@ -936,6 +1088,8 @@ class Planner(Node):
             target_station = next((s for s in self.stations if s.station_id == transfer.to_station), None)
             if target_station is None:
                 continue
+            
+            
             occupant = target_station.xbot_id
             if occupant is None or occupant == transfer.xbot_id or occupant in block_xbots:
                 continue
@@ -947,12 +1101,18 @@ class Planner(Node):
             
             if target_station.status != Station.IDLE:
                 waiting.append(f'station {target_station.station_id} (busy with xbot {occupant}, needed by xbot {transfer.xbot_id})')
-
+                
         if waiting:
             self.get_logger().info(f'Block {self.last_transfer_index} is waiting for {", ".join(waiting)} to finish.', throttle_duration_sec=2.0)
             return False
         return True
-            
+    
+    def quat_to_yaw(self, quat: Quaternion) -> float:
+        """Convert a quaternion to a yaw angle in degrees."""
+        siny_cosp = 2 * (quat.w * quat.z + quat.x * quat.y)
+        cosy_cosp = 1 - 2 * (quat.y * quat.y + quat.z * quat.z)
+        yaw_rad = np.arctan2(siny_cosp, cosy_cosp)
+        return np.degrees(yaw_rad)    
             
     def xbot_status_callback(self, msg: XbotStatusArray) -> None:
         """Handle incoming XBOT status messages."""
@@ -1011,6 +1171,8 @@ class Planner(Node):
     def station_callback(self, msg: Station, topic: str):
         """Handle incoming station status messages."""
         # Under the lock, status messages arrive on several threads and could otherwise create two clients for one station
+        generate_grid = False
+        
         with self._lock:
             if msg.station_id not in self.station_clients:
                 # A station publishes <namespace>/status and serves its ActivateStation action at <namespace>/cmd
@@ -1018,72 +1180,75 @@ class Planner(Node):
                 self.get_logger().info(f'Creating action client for station {msg.station_id} on {action_name}')
                 self.station_clients[msg.station_id] = ActionClient(self, ActivateStation, action_name, callback_group=self.callback_group)
 
-        if len(msg.capacity_keys) != len(msg.capacity_values):
-            self.get_logger().error(f'Station {msg.station_id} sent {len(msg.capacity_keys)} capacity keys but {len(msg.capacity_values)} values, ignoring its capacity')
-            capacity = {}
-        else:
-            capacity = {int(key): int(value) for key, value in zip(msg.capacity_keys, msg.capacity_values)}
-        
-        if any(s.station_id == msg.station_id for s in self.stations):
+            if len(msg.capacity_keys) != len(msg.capacity_values):
+                self.get_logger().error(f'Station {msg.station_id} sent {len(msg.capacity_keys)} capacity keys but {len(msg.capacity_values)} values, ignoring its capacity')
+                capacity = {}
+            else:
+                capacity = {int(key): int(value) for key, value in zip(msg.capacity_keys, msg.capacity_values)}
             
-            station_position = self.parse_position(msg.position)      
-            global_station_position = ((np.array(station_position) - 1) * .240 + .120).tolist()
+            if any(s.station_id == msg.station_id for s in self.stations):
+                
+                station_position = self.parse_position(msg.position)      
+                global_station_position = ((np.array(station_position) - 1) * .240 + .120).tolist()
+                            
+                for i, station in enumerate(self.stations):
+                    if station.station_id == msg.station_id:
+                        self.stations[i].station_id=msg.station_id
+                        self.stations[i].status=msg.status
+                        self.stations[i].rotation=msg.rotation
+                        self.stations[i].position=global_station_position
+                        self.stations[i].supported_operations=[int(op) for op in msg.supported_operations]
+                        self.stations[i].cycle_time=msg.cycle_time
+                        self.stations[i].capacity=capacity
                         
-            for i, station in enumerate(self.stations):
-                if station.station_id == msg.station_id:
-                    self.stations[i].station_id=msg.station_id
-                    self.stations[i].status=msg.status
-                    self.stations[i].rotation=msg.rotation
-                    self.stations[i].position=global_station_position
-                    self.stations[i].supported_operations=[int(op) for op in msg.supported_operations]
-                    self.stations[i].cycle_time=msg.cycle_time
-                    self.stations[i].capacity=capacity
+                        break
+            else:
+                self.get_logger().info(f'Adding new station {msg.station_id} with status {msg.status}')
+                
+                station_position = self.parse_position(msg.position)      
+                global_station_position = ((np.array(station_position) - 1) * .240 + .120).tolist()
+                if(msg.operation_margins != ""):
+                    margins = self.parse_position(msg.operation_margins, False)
                     
-                    break
-        else:
-            self.get_logger().info(f'Adding new station {msg.station_id} with status {msg.status}')
-            
-            station_position = self.parse_position(msg.position)      
-            global_station_position = ((np.array(station_position) - 1) * .240 + .120).tolist()
-            if(msg.operation_margins != ""):
-                margins = self.parse_position(msg.operation_margins, False)
-                
-                rotation_deg = msg.rotation
-                rotation_mat = np.array([[np.cos(np.radians(rotation_deg)), -np.sin(np.radians(rotation_deg))],
-                                         [np.sin(np.radians(rotation_deg)),  np.cos(np.radians(rotation_deg))]])
-                
-                bl_margin_cor = rotation_mat @ np.array([(-60 - margins[3]) / 1000, (-60 - margins[2]) / 1000]) 
-                tr_margin_cor = rotation_mat @ np.array([(60 + margins[1]) / 1000, (60 + margins[0]) / 1000])
-                
-                self.get_logger().info(f'Station {msg.station_id} margins: {margins}, rotation: {rotation_deg} deg, bl_correction: {bl_margin_cor}, tr_correction: {tr_margin_cor}')
-                
-                # Rotation can swap which corner is lowest on an axis, so take min/max per axis for the zone bounds
-                corner_a = np.array(global_station_position) + bl_margin_cor
-                corner_b = np.array(global_station_position) + tr_margin_cor
-                global_bl_margin = np.minimum(corner_a, corner_b).tolist()
-                global_tr_margin = np.maximum(corner_a, corner_b).tolist()
-                
-                zone_id = 100-self.zone_id_offset
-                self.zone_id_offset += 1
-                
-                self.station_zones[msg.station_id] = zone_id
-                
-                pmc.define_zone(zone_id, global_bl_margin[0], global_bl_margin[1], global_tr_margin[0], global_tr_margin[1])
-                #pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.BUILD_FENCE)
-            self.stations.append(
-                StationType(
-                    station_id=msg.station_id,
-                    status=msg.status,
-                    position=global_station_position,
-                    rotation=msg.rotation,
-                    supported_operations=[int(op) for op in msg.supported_operations],
-                    cycle_time=msg.cycle_time,
-                    capacity=capacity
+                    rotation_deg = msg.rotation
+                    rotation_mat = np.array([[np.cos(np.radians(rotation_deg)), -np.sin(np.radians(rotation_deg))],
+                                            [np.sin(np.radians(rotation_deg)),  np.cos(np.radians(rotation_deg))]])
+                    
+                    bl_margin_cor = rotation_mat @ np.array([(-60 - margins[3]) / 1000, (-60 - margins[2]) / 1000]) 
+                    tr_margin_cor = rotation_mat @ np.array([(60 + margins[1]) / 1000, (60 + margins[0]) / 1000])
+                    
+                    self.get_logger().info(f'Station {msg.station_id} margins: {margins}, rotation: {rotation_deg} deg, bl_correction: {bl_margin_cor}, tr_correction: {tr_margin_cor}')
+                    
+                    # Rotation can swap which corner is lowest on an axis, so take min/max per axis for the zone bounds
+                    corner_a = np.array(global_station_position) + bl_margin_cor
+                    corner_b = np.array(global_station_position) + tr_margin_cor
+                    global_bl_margin = np.minimum(corner_a, corner_b).tolist()
+                    global_tr_margin = np.maximum(corner_a, corner_b).tolist()
+                    
+                    zone_id = 100-self.zone_id_offset
+                    self.zone_id_offset += 1
+                    
+                    self.station_zones[msg.station_id] = zone_id
+                    
+                    pmc.define_zone(zone_id, global_bl_margin[0], global_bl_margin[1], global_tr_margin[0], global_tr_margin[1])
+                    #pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.BUILD_FENCE)
+                self.stations.append(
+                    StationType(
+                        station_id=msg.station_id,
+                        status=msg.status,
+                        position=global_station_position,
+                        rotation=msg.rotation,
+                        supported_operations=[int(op) for op in msg.supported_operations],
+                        cycle_time=msg.cycle_time,
+                        capacity=capacity
+                    )
                 )
-            )
-            
+
+                generate_grid = True
+                
+        if generate_grid:
             self.generate_non_station_grid()
-            
+                
             
     
     def goal_callback(self, goal_request: NewOrder.Goal) -> GoalResponse:
