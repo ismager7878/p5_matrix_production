@@ -2,7 +2,6 @@
 
 from webbrowser import get
 
-from sympy import true
 
 import rclpy
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
@@ -159,7 +158,28 @@ def run_start_up_routine(withMasterShip = True) -> bool:
 
         # all xbots are levitated and ready to go
         print("All xbots are levitated and ready to go!")
-
+   
+        for i in range(0, 100):
+            zone_id = 100 - i
+            status = pmc.get_zone_status(zone_id)
+            if(status.pmc_rtn != pm.PMCRTN.ALLOK):
+                continue
+            
+            if(status.zone_state == pm.ZONESTATE.ACTIVATED_FENCED):
+                pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.REMOVE_FENCE)
+        
+        for xbot_id in xbot_ids.xbot_ids_array:
+            pmc.rotary_motion_p2p(2, xbot_id, pm.ROTATIONMODE.NO_ANGLE_WRAP, 0, 50, 100, pm.POSITIONMODE.ABSOLUTE)
+        
+        xbots_rotated = False
+        while not xbots_rotated:
+            xbots_statuses = pmc.get_all_xbot_info(pm.ALLXBOTSFEEDBACKOPTION.POSITION)
+            states = list(map(lambda xbot: xbot.xbot_state , xbots_statuses.all_xbot_info_list))
+            if all(state == pm.XBOTSTATE.XBOT_IDLE for state in states):
+                xbots_rotated = True
+            
+        print("All xbots are not rotated and all fences removed")
+            
         # all parts passed, return success
         return True
 
@@ -295,7 +315,7 @@ class TransferType:
     PROCESSING = 2
     DONE = 3
     
-    def __init__(self, index: int, phone_serial: int, process_id: int, xbot_id: int, from_station = None, to_station = None, local = False, managed_by: str | None = None):
+    def __init__(self, index: int, phone_serial: int, process_id: int, xbot_id: int, from_station = None, to_station = None, local = False, managed_by: str | None = None, is_manager: bool = False):
         self.index = index  # Will be set when the transfer is added to an order's plan
         self.xbot_id = xbot_id
         self.process_id = process_id
@@ -304,7 +324,8 @@ class TransferType:
         self.to_station = to_station
         self.state = TransferType.NOT_STARTED
         self.local = local
-        self.managed_by: str | None = None  # If this is a local transfer, the index of the managing transfer
+        self.is_manager = is_manager
+        self.managed_by: str | None = managed_by  # If this is a local transfer, the index of the managing transfer
         self.locals_ready = False  # Whether local transfers can start (the managing transfer is done)
     
   
@@ -469,13 +490,16 @@ class OrderType:
                     if chosen_station["capacity"].get(process_index, -1) != -1:
                         chosen_station["capacity"][process_index] -= 1 + len(local_processes)
                     
+                    is_manager = len(local_processes) > 0
+                    
                     transfer = TransferType(
                         index=transfer_index,
                         phone_serial=phone["phone"].serial_nr,
                         process_id=process_id,
                         xbot_id=phone["xbot_id"],
                         from_station=previous_station["station"].station_id if previous_station is not None else None,
-                        to_station=chosen_station["station"].station_id
+                        to_station=chosen_station["station"].station_id,
+                        is_manager=is_manager
                     )
                     
                     self.plan.append(transfer)
@@ -518,7 +542,7 @@ class OrderType:
         lines = [f"Plan for order {self.order_nr} ({len(self.plan)} transfers):"]
         for transfer in self.plan:
             if transfer.local:
-                route = "at same station (local)"
+                route = f"at same station (local) managed by {transfer.managed_by}"
             else:
                 from_station = transfer.from_station if transfer.from_station is not None else "start"
                 to_station = transfer.to_station if transfer.to_station is not None else "unload"
@@ -759,6 +783,7 @@ class Planner(Node):
                     xbot_ids.append(target_station.xbot_id)
                     target_x_positions.append(cell[0])
                     target_y_positions.append(cell[1])
+                    self.remove_station_fence(target_station.station_id)
                 else:
                     self.get_logger().error(f'Target station {transfer.to_station} is occupied by xbot {target_station.xbot_id}, cannot move phone {phone.serial_nr} in order {current_order.order_nr}.')
                     continue
@@ -780,14 +805,13 @@ class Planner(Node):
             self.active_transfers.append(transfer)
             self.update_new_phones_state(current_order)
             
-            if(old_station is not None and old_station.xbot_id == transfer.xbot_id):
-                old_station.xbot_id = None
-                
-                zone_id = self.station_zones.get(old_station.station_id, None)
-                if zone_id is not None:
-                    pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.REMOVE_FENCE)
-                
-                
+            if old_station is not None:
+                # The xbot leaves its old station, so that station's fence must come down even when an earlier transfer
+                # in this block already claimed the station (xbots swapping stations), or the xbot is fenced in
+                self.remove_station_fence(old_station.station_id)
+                if old_station.xbot_id == transfer.xbot_id:
+                    old_station.xbot_id = None
+
             if(target_station.xbot_id is None or target_station.xbot_id != transfer.xbot_id):
                 target_station.xbot_id = transfer.xbot_id
             
@@ -800,13 +824,27 @@ class Planner(Node):
         for i, xbot_id in enumerate(xbot_ids):
             self.get_logger().info(f'  XBOT {xbot_id}: target position ({target_x_positions[i]:.3f}, {target_y_positions[i]:.3f})')
         
-        while true:
+        # Bounded retries: an INVALIDPARAMS will not fix itself, and retrying forever here holds the lock and freezes the node
+        while True:
             try:
                 pmc.auto_driving_motion_si(len(xbot_ids), pm.ASYNCOPTIONS.MOVEALL, xbot_ids, target_x_positions, target_y_positions, False)
                 break
             except Exception as e:
-                self.get_logger().error(f'Error occurred while moving xbots: {e}')
+                self.get_logger().error(f'Error occurred while moving xbots : {e}')
+                time.sleep(0.2)
+        else:
+            self.get_logger().error(f'Autodrive failed for xbots {xbot_ids} in order {current_order.order_nr}, giving up on this block.')
         return True
+
+    def remove_station_fence(self, station_id: str) -> None:
+        """Remove the fence of a station's zone, if it has one. Removing a fence that is not built is harmless."""
+        zone_id = self.station_zones.get(station_id)
+        if zone_id is None:
+            return
+        try:
+            pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.REMOVE_FENCE)
+        except Exception as e:
+            self.get_logger().warning(f'Could not remove fence of zone {zone_id} (station {station_id}): {e}')
 
     def xbot_to_push(self, transfer: TransferType, target_station: StationType) -> int | None:
         """The xbot that has to make room at the transfer's target station, or None if the station is free for it.
@@ -911,7 +949,7 @@ class Planner(Node):
                                             
         return cells
 
-    def activate_station(self, transfer: TransferType, station_id: str | None = None, is_local_manager: bool = False) -> bool:
+    def activate_station(self, transfer: TransferType, station_id: str | None = None) -> bool:
         """Ask a station to run a process, without blocking.
 
         Uses the transfer's target station unless station_id is given (local transfers have no to_station).
@@ -933,10 +971,10 @@ class Planner(Node):
 
         self.get_logger().info(f'Activating station {station_id}')
         future = client.send_goal_async(goal)
-        future.add_done_callback(lambda f: self.station_goal_response_callback(f, transfer, station_id, is_local_manager))
+        future.add_done_callback(lambda f: self.station_goal_response_callback(f, transfer, station_id))
         return True
             
-    def station_goal_response_callback(self, future, transfer: TransferType, station_id: str, is_local_manager: bool) -> None:
+    def station_goal_response_callback(self, future, transfer: TransferType, station_id: str) -> None:
         """Station accepted or rejected the goal."""
         goal_handle = future.result()
         if not goal_handle.accepted:
@@ -945,9 +983,9 @@ class Planner(Node):
 
         with self._lock:
             transfer.state = TransferType.PROCESSING
-        goal_handle.get_result_async().add_done_callback(lambda f: self.station_result_callback(f, transfer, station_id, is_local_manager))
+        goal_handle.get_result_async().add_done_callback(lambda f: self.station_result_callback(f, transfer, station_id))
 
-    def station_result_callback(self, future, transfer: TransferType, station_id: str, is_local_manager: bool) -> None:
+    def station_result_callback(self, future, transfer: TransferType, station_id: str) -> None:
         """Station finished the process."""
         result = future.result().result
         if not result.success:
@@ -955,23 +993,68 @@ class Planner(Node):
             return
     
         with self._lock:
-            if is_local_manager:
+            if transfer.is_manager:
                 transfer.locals_ready = True
             else:
                 transfer.state = TransferType.DONE
-        self.get_logger().info(f'Station {station_id} finished {transfer.process_id}: {result.message}')
+        self.get_logger().info(f'Station {station_id} finished {transfer.process_id}: {result.message}', )
 
-    def update_local_transfers(self, arrived_transfers: list[TransferType]) -> None:
-        for local_block in self.local_transfers:
-            arrived_manager = next((t for t in arrived_transfers if t.process_id == local_block[0].managed_by), None)
-            if arrived_manager is not None:
-                station_id = local_block[0].from_station
-                zone_id = self.station_zones.get(station_id)
-                pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.BUILD_FENCE)
-        
-            managing_transfer = next((t for t in self.active_transfers if t.index == local_block[0].managed_by), None)
+    def update_local_transfers(self) -> None:
+        for i, local_block in enumerate(self.local_transfers):
+            self.get_logger().info(f'This local transfer is managed by: {local_block[0].managed_by}', throttle_duration_sec=2.0)
+            for transfer in self.active_transfers:
+                if(transfer.is_manager):
+                    self.get_logger().info(f'Found a transfer managing: {transfer.process_id}', throttle_duration_sec=2.0)
+            managing_transfer = next((t for t in self.active_transfers if t.process_id == local_block[0].managed_by), None)
+            self.get_logger().info(f'Found managing transfer {managing_transfer} for local transfer of phone {local_block[0].phone_serial}.',  throttle_duration_sec=2.0)
             if managing_transfer is None or managing_transfer.locals_ready is False:
+                self.get_logger().info(f'Local transfer of phone {local_block[0].phone_serial} is waiting for managing transfer {local_block[0].managed_by} to finish.', throttle_duration_sec=2.0)
                 continue  # The managing transfer is not done yet, so the local transfers cannot be done either
+            
+            current_local = local_block[0]
+            current_xbot = next((x for x in self.xbots if x.xbot_id == current_local.xbot_id), None)
+            current_station = next((s for s in self.stations if s.station_id == current_local.from_station), None)
+            current_process = next((p for p in self.processes if p.id == current_local.process_id), None)
+            
+            if(current_station is None):
+                self.get_logger().error(f'Station {current_local.from_station} not found for local transfer of phone {current_local.phone_serial}.')
+                continue
+            if(current_process is None):
+                self.get_logger().error(f'Process {current_local.process_id} not found for local transfer of phone {current_local.phone_serial}.')
+                continue
+            if current_xbot is None:
+                self.get_logger().error(f'No status for xbot {current_local.xbot_id}.')
+                continue
+            
+            if current_xbot.status == pm.XBOTSTATE.XBOT_IDLE and current_local.state == TransferType.NOT_STARTED:
+                self.get_logger().info(f'Local transfer of phone {current_local.phone_serial} at station {current_local.from_station} is starting.', throttle_duration_sec=2.0)
+                local_position = current_process.parameters.get('pos', None)
+                if(local_position is None):
+                    self.get_logger().error(f'Position not found for local transfer of phone {current_local.phone_serial}.')
+                    continue
+                
+                local_position = self.parse_position(local_position)
+                rot_matix = np.array([[np.cos(np.radians(current_station.rotation)), -np.sin(np.radians(current_station.rotation))],
+                                        [np.sin(np.radians(current_station.rotation)), np.cos(np.radians(current_station.rotation))]])
+                local_position = (rot_matix @ np.array(local_position)).tolist()
+                global_position = (np.array(current_station.position) + np.array(local_position) / 1000).tolist()
+                pmc.linear_motion_si(2, current_xbot.xbot_id, pm.POSITIONMODE.ABSOLUTE, pm.LINEARPATHTYPE.DIRECT,global_position[0], global_position[1], 0.0, 50, 100, 0.0)
+                self.local_transfers[i][0].state = TransferType.MOVING
+                continue
+            
+            if current_xbot.status == pm.XBOTSTATE.XBOT_IDLE and current_local.state == TransferType.MOVING:
+                self.activate_station(current_local, current_local.from_station)
+                continue
+            
+            if current_local.state == TransferType.DONE:
+                self.get_logger().info(f'Local transfer of phone {current_local.phone_serial} at station {current_local.from_station} is done.')
+                self.local_transfers[i].pop(0)
+                if len(self.local_transfers[i]) == 0:
+                    self.local_transfers.pop(i)         
+                    managing_transfer.state = TransferType.DONE
+                continue    
+                
+            
         
     
     def get_arrived_unfinished_transfers(self) -> list[TransferType]:
@@ -996,9 +1079,8 @@ class Planner(Node):
                 
                 if(rotation is not None and xbot_rotation is not None and abs(rotation - xbot_rotation) > 0.1):
                     if(xbot_status.status == pm.XBOTSTATE.XBOT_IDLE):
-                        rotation = float(rotation*np.pi/180)
                         self.get_logger().info(f'Xbot {xbot_status.xbot_id} is idle but its rotation {xbot_rotation:.1f}° does not match station {target_station.station_id} rotation {rotation:.1f}°, waiting for it to rotate.', throttle_duration_sec=2.0)
-                        pmc.rotary_motion_p2p(2, xbot_status.xbot_id, pm.ROTATIONMODE.NO_ANGLE_WRAP, rotation, 50, 100, pm.POSITIONMODE.ABSOLUTE)
+                        pmc.rotary_motion_p2p(2, xbot_status.xbot_id, pm.ROTATIONMODE.NO_ANGLE_WRAP, float(np.radians(rotation)), 50, 100, pm.POSITIONMODE.ABSOLUTE)
                         continue  # Wait for the xbot to rotate before marking the transfer as arrived
                     
                 if xbot_status.status == pm.XBOTSTATE.XBOT_IDLE:
@@ -1040,8 +1122,7 @@ class Planner(Node):
             
             self.activate_zones(arrived_transfers)
         
-            
-            #self.update_local_transfers(arrived_transfers)    
+            self.update_local_transfers()    
             
             for transfer in arrived_transfers:
                 self.get_logger().info(f'Transfer {transfer.index} of phone {transfer.phone_serial} has arrived at station {transfer.to_station}.')
@@ -1068,7 +1149,7 @@ class Planner(Node):
             zone_id = self.station_zones.get(station_id)
             if zone_id is not None:
                 tries = 0
-                while tries < 3:
+                while tries < 10:
                     try:
                         pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.BUILD_FENCE)
                         self.get_logger().info(f'Activated zone {zone_id} for station {station_id} after transfer {transfer.index} of phone {transfer.phone_serial}.')
@@ -1079,7 +1160,8 @@ class Planner(Node):
                         #Delay before retrying
                         time.sleep(.5)
             else:
-                self.get_logger().error(f'No zone found for station {station_id} after transfer {transfer.index} of phone {transfer.phone_serial}.')
+                # Stations without operation_margins (e.g. the cover stations) have no zone by design
+                self.get_logger().debug(f'Station {station_id} has no zone, no fence to build.')
                 
     
     def xbots_ready_for_autodrive(self) -> bool:
