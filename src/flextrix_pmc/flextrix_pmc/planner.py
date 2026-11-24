@@ -315,7 +315,7 @@ class TransferType:
     PROCESSING = 2
     DONE = 3
     
-    def __init__(self, index: int, phone_serial: int, process_id: int, xbot_id: int, from_station = None, to_station = None, local = False, managed_by: str | None = None, is_manager: bool = False):
+    def __init__(self, index: int, phone_serial: int, process_id: str, xbot_id: int, from_station = None, to_station = None, local = False, managed_by: str | None = None, is_manager: bool = False):
         self.index = index  # Will be set when the transfer is added to an order's plan
         self.xbot_id = xbot_id
         self.process_id = process_id
@@ -483,6 +483,7 @@ class OrderType:
 
                     # Compare objects, not ids, so a duplicate id can't drop a process and stall the loop
                     local_processes = list(filter(lambda p: process_index == p.index and p is not next_process, phone["phone"].processes))
+                    phone["processing_until"] += len(local_processes) * chosen_station["station"].cycle_time
                     
                     processes_added.append(next_process.index)
                     processes_added.extend(map(lambda p: p.index, local_processes))
@@ -685,20 +686,17 @@ class Planner(Node):
     def generate_next_transfer_block(self,  current_order: OrderType) -> None:
         """Generate the next block of transfers for the current order."""
         
-        self.get_logger().info(f'Generating next transfer block for order {current_order.order_nr} after transfer index {self.last_transfer_index}.')
-        
         next_transfer_index = next((t.index for t in current_order.plan if t.index > self.last_transfer_index), None)
-                    
+
         if next_transfer_index is None:
-            self.get_logger().info(f'Order {current_order.order_nr} has completed all transfers.')
-            self.orders.pop(0)
-            self.last_transfer_index = -1
+            # No blocks left in the plan, but the last ones may still be running. Keep last_transfer_index so the next
+            # call still compares against an int, finish_order_if_done pops the order once everything has drained
             self.next_transfer_block = []  # Already triggered, it must not be triggered again
-            self.local_transfers = []
             return
-        
+
+        self.get_logger().info(f'Generating next transfer block for order {current_order.order_nr} after transfer index {self.last_transfer_index}.')
+
         self.next_transfer_block = [t for t in current_order.plan if t.index == next_transfer_index]
-        self.local_transfers = []
         
         for transfer in self.next_transfer_block:
             if transfer.local:
@@ -715,7 +713,7 @@ class Planner(Node):
     
         
                     
-    def update_new_phones_state(self, current_order) -> None:
+    def update_new_phones_state(self, current_order: OrderType) -> None:
         """Update the state of phones that are starting processing in the current order."""
         
         for transfer in self.active_transfers:
@@ -726,13 +724,12 @@ class Planner(Node):
             if phone is None:
                 self.get_logger().error(f'Phone {transfer.phone_serial} not found in order {current_order.order_nr}.')
                 continue
-            
             if phone not in current_order.processing and phone not in current_order.finished:
                 current_order.processing.append(phone)
                 current_order.queue.remove(phone)
                 self.get_logger().info(f'Phone {phone.serial_nr} has started processing in order {current_order.order_nr}.')
-                
-    
+            
+
             
     def trigger_autodrive_for_transfer_block(self, current_order: OrderType) -> bool:
         """Trigger autodriver for the current transfer block.
@@ -999,7 +996,7 @@ class Planner(Node):
                 transfer.state = TransferType.DONE
         self.get_logger().info(f'Station {station_id} finished {transfer.process_id}: {result.message}', )
 
-    def update_local_transfers(self) -> None:
+    def update_local_transfers(self, current_order: OrderType) -> None:
         for i, local_block in enumerate(self.local_transfers):
             self.get_logger().info(f'This local transfer is managed by: {local_block[0].managed_by}', throttle_duration_sec=2.0)
             for transfer in self.active_transfers:
@@ -1014,7 +1011,11 @@ class Planner(Node):
             current_local = local_block[0]
             current_xbot = next((x for x in self.xbots if x.xbot_id == current_local.xbot_id), None)
             current_station = next((s for s in self.stations if s.station_id == current_local.from_station), None)
-            current_process = next((p for p in self.processes if p.id == current_local.process_id), None)
+            self.get_logger().info(f'Currrent avalible processes: {[(p.id, p.name) for p in self.processes]}', throttle_duration_sec=2.0)
+            all_processes = []
+            for phone in current_order.phones:
+                all_processes.extend(phone.processes)
+            current_process = next((p for p in all_processes if p.id == current_local.process_id), None)
             
             if(current_station is None):
                 self.get_logger().error(f'Station {current_local.from_station} not found for local transfer of phone {current_local.phone_serial}.')
@@ -1088,10 +1089,31 @@ class Planner(Node):
                     
         return arrived_transfers
         
+    def process_finished_transfers(self, order: OrderType) -> None:
+        finished = [t for t in self.active_transfers if t.state == TransferType.DONE]
+        for transfer in finished:
+            phone = next((p for p in order.phones if p.serial_nr == transfer.phone_serial), None)
+            process = next((p for p in phone.processes if p.id == transfer.process_id), None) if phone else None
+            if process is not None and process.index == Station.UNLOAD_PHONE and phone in order.processing:
+                order.processing.remove(phone)
+                order.finished.append(phone)
+        self.active_transfers = [t for t in self.active_transfers if t.state != TransferType.DONE]
         
+    def finish_order_if_done(self, order: OrderType) -> bool:
+        """Pop the order once the plan has no blocks left and every transfer, including the local ones, has finished."""
+        has_next_block = any(t.index > self.last_transfer_index for t in order.plan)
+        if has_next_block or self.next_transfer_block or self.active_transfers or self.local_transfers:
+            return False
+
+        self.get_logger().info(f'Order {order.order_nr} has completed all transfers.')
+        self.orders.pop(0)
+        self.last_transfer_index = -1
+        return True
+
     def exectution_loop(self) -> None:
         """Main loop for executing orders and monitoring their progress."""
         with self._lock:
+                    
             if len(self.orders) == 0:
                 return
             
@@ -1121,9 +1143,12 @@ class Planner(Node):
             arrived_transfers = self.get_arrived_unfinished_transfers()
             
             self.activate_zones(arrived_transfers)
-        
-            self.update_local_transfers()    
-            
+            self.update_local_transfers(current_order)    
+            self.process_finished_transfers(current_order)
+
+            if self.finish_order_if_done(current_order):
+                return
+
             for transfer in arrived_transfers:
                 self.get_logger().info(f'Transfer {transfer.index} of phone {transfer.phone_serial} has arrived at station {transfer.to_station}.')
                 if not self.activate_station(transfer):
@@ -1131,7 +1156,7 @@ class Planner(Node):
                     continue
                 
             finished_transfers = [t for t in self.active_transfers if t.state == TransferType.DONE]
-
+        
             if self.next_transfer_ready(current_order) and self.xbots_ready_for_autodrive():
                 self.get_logger().info(f'Previous transfers of all xbots in block {self.last_transfer_index} for order {current_order.order_nr} are done.')
                 self.active_transfers = [t for t in self.active_transfers if t not in finished_transfers]
@@ -1430,6 +1455,7 @@ class Planner(Node):
             
             goal_handle.publish_feedback(feedback)
             
+            self.get_logger().info(f'Order {order_nr} status: {order.status}, estimated time: {order.estimated_time:.1f}s, queue: {[p.serial_nr for p in order.queue]}, processing: {[p.serial_nr for p in order.processing]}, finished: {[p.serial_nr for p in order.finished]}', throttle_duration_sec=2.0)
             time.sleep(0.5)  # Adjust the sleep duration as needed for your application
             
         
