@@ -12,8 +12,8 @@ uint8 MOUNT_FUSE = 4
 uint8 MOUNT_FRONT = 5
 uint8 UNLOAD_PHONE = 6
 
-builtin_interfaces/Time stamp
+#builtin_interfaces/Time stamp
 string station_identifier
 uint8 state
-uint8[10] supported_operations
-flextrix_msgs/SignalDescriptor[<=20] signals
+uint8[] supported_operations
+flextrix_msgs/SignalDescriptor[] signals

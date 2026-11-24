@@ -13,17 +13,22 @@ class ReadESP(Node):
     def __init__(self):
         super().__init__("read_esp")
 
-        self.status_subscription = self.create_subscription(
-                    StationStatus, "/station_esp/a401326602484881b0a2dae3b7a99bff/return", self.status_callback, 10
+        self.ESP_subscription = self.create_subscription(
+                    StationStatus, "/station_esp/a401326602484881b0a2dae3b7a99bff/receive_from_esp", self.status_callback, 10
         )
 
         self.mylist = list()
 
     def status_callback(self, msg):
-        self.log_station_status("/station_esp/a401326602484881b0a2dae3b7a99bff/return", msg)
+        self.log_station_status("/station_esp/a401326602484881b0a2dae3b7a99bff/receive_from_esp", msg)
 
     def log_station_status(self, topic, msg):
+        # Use this in case you want all signals unfiltered
+        #self.get_logger().info(f"{str(msg.signals)}")
+        
+        # Convert to dictionary to allow each signal with a non-NULL value to be processed
         message_dict = message_converter.convert_ros_message_to_dictionary(msg)
+
         value_fields = {
             ParameterType.PARAMETER_BOOL: "bool_value",
             ParameterType.PARAMETER_INTEGER: "integer_value",
@@ -59,10 +64,6 @@ class ReadESP(Node):
                 else:
                     val = parameter_value[value_field]
                     self.mylist.append(val)
-                #signal_value = parameter_value[value_field]
-
-            #self.mylist.append(f"Received {topic} signal {signal['name']}: {signal_value}")
-            #self.mylist.append(f"{signal_value}")
 
         self.get_logger().info(f"{self.mylist}")
 

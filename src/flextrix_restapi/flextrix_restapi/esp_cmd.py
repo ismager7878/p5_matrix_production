@@ -1,116 +1,143 @@
 #!/usr/bin/env python3
 
+from collections import deque
+
 import rclpy
+from rcl_interfaces.msg import ParameterType, ParameterValue
 from rclpy.node import Node
 
-from std_msgs.msg import String
+from flextrix_msgs.msg import SignalDescriptor, SignalDescriptorArray, StationStatus
+from flextrix_msgs.srv import SendSignalDescriptor
 
-import json
-import uuid
 
-class ESP_cmd(Node):
+SEND_TOPIC = "/station_esp/a401326602484881b0a2dae3b7a99bff/send_to_esp"
+STATUS_TOPIC = "/station_esp/a401326602484881b0a2dae3b7a99bff/receive_from_esp"
+SERVICE_TOPIC = "/station_esp/a401326602484881b0a2dae3b7a99bff/call_send_to_esp"
+
+VALUE_FIELDS = {
+    ParameterType.PARAMETER_BOOL: "bool_value",
+    ParameterType.PARAMETER_INTEGER: "integer_value",
+    ParameterType.PARAMETER_DOUBLE: "double_value",
+    ParameterType.PARAMETER_STRING: "string_value",
+    ParameterType.PARAMETER_BYTE_ARRAY: "byte_array_value",
+    ParameterType.PARAMETER_BOOL_ARRAY: "bool_array_value",
+    ParameterType.PARAMETER_INTEGER_ARRAY: "integer_array_value",
+    ParameterType.PARAMETER_DOUBLE_ARRAY: "double_array_value",
+    ParameterType.PARAMETER_STRING_ARRAY: "string_array_value",
+}
+
+
+class ESPCommandNode(Node):
     def __init__(self):
         super().__init__("esp_cmd")
 
-        self.command_publisher = self.create_publisher(
-            String, "/station_esp/a401326602484881b0a2dae3b7a99bff/cmd", 10
+        self.publisher = self.create_publisher(SignalDescriptorArray, SEND_TOPIC, 10)
+        self.status_subscription = self.create_subscription(
+            StationStatus, STATUS_TOPIC, self.status_callback, 10
         )
-        self.ack_subscription = self.create_subscription(
-            String,
-            "/station_esp/a401326602484881b0a2dae3b7a99bff/ack",
-            self.ack_callback,
-            10,
+        self.pending_messages = deque()
+        self.retry_timer = None
+        self.service = self.create_service(
+            SendSignalDescriptor, SERVICE_TOPIC, self.service_callback
         )
 
-        self.declare_parameter("command", 30)
-        self.command_id = uuid.uuid4().hex
-        self.pending_message = self.make_wifi_message(
-            command=self.get_parameter("command").value,
-            command_id=self.command_id,
-        )
-        self.command_pending = True
+    def service_callback(self, request, response):
+        try:
+            message = self.make_signal_message(request.signal_name, request.value)
+        except (KeyError, TypeError, ValueError) as error:
+            response.success = False
+            response.message = str(error)
+            self.get_logger().error(f"Rejected signal request: {error}")
+            return response
 
-        self.publish_pending_command()
-        self.retry_timer = self.create_timer(1.0, self.publish_pending_command)
+        self.pending_messages.append(message)
+        if self.retry_timer is None:
+            self.retry_timer = self.create_timer(1.0, self.publish_pending_command)
+            self.publish_pending_command()
+        response.success = True
+        response.message = "Signal accepted and queued; retrying until StationStatus"
+        return response
+
+    def make_signal_message(
+        self, signal_name: str, value: ParameterValue
+    ) -> SignalDescriptorArray:
+        if not signal_name:
+            raise ValueError("Set the ROS parameter 'signal_name'")
+        if value.type == ParameterType.PARAMETER_NOT_SET:
+            raise ValueError("Set a typed ROS parameter named 'value'")
+
+        descriptor = self.make_signal_descriptor(signal_name, value)
+        message = SignalDescriptorArray()
+        message.signals = [descriptor]
+        self.get_logger().info(
+            f"Sending signal '{signal_name}' with wire type {descriptor.value.type}"
+        )
+        return message
+
+    @staticmethod
+    def make_signal_descriptor(
+        signal_name: str, value: ParameterValue
+    ) -> SignalDescriptor:
+        if value.type not in VALUE_FIELDS:
+            raise ValueError(
+                f"Unsupported ROS parameter type code: {value.type}"
+            )
+
+        descriptor_value = value
+        if value.type == ParameterType.PARAMETER_BYTE_ARRAY:
+            if value.byte_array_value and value.integer_array_value:
+                raise ValueError(
+                    "Set either byte_array_value or integer_array_value for a byte array"
+                )
+            if value.integer_array_value:
+                byte_values = []
+                for item in value.integer_array_value:
+                    if not 0 <= item <= 255:
+                        raise ValueError(
+                            "Byte array values must be in the range [0, 255]"
+                        )
+                    byte_values.append(bytes((item,)))
+
+                descriptor_value = ParameterValue()
+                descriptor_value.type = ParameterType.PARAMETER_BYTE_ARRAY
+                descriptor_value.byte_array_value = byte_values
+
+        descriptor = SignalDescriptor()
+        descriptor.name = signal_name
+        descriptor.direction = SignalDescriptor.OUTPUT
+        descriptor.value = descriptor_value
+        return descriptor
 
     def publish_pending_command(self):
-        if self.command_pending:
-            self.command_publisher.publish(self.pending_message)
+        if self.pending_messages:
+            self.publisher.publish(self.pending_messages[0])
             self.get_logger().info(
-                f"Published command {self.command_id}; waiting for ESP32 acknowledgement"
+                "Published command; waiting for a StationStatus message"
             )
 
-    def ack_callback(self, msg: String):
-        try:
-            acknowledgement = json.loads(msg.data)
-        except json.JSONDecodeError as error:
-            self.get_logger().warning(f"Received invalid ESP32 acknowledgement: {error}")
-            return
-
-        if not isinstance(acknowledgement, dict):
-            self.get_logger().warning(
-                "Received invalid ESP32 acknowledgement: expected an object"
+    def status_callback(self, msg: StationStatus):
+        if self.pending_messages:
+            self.pending_messages.popleft()
+            if self.pending_messages:
+                self.publish_pending_command()
+            elif self.retry_timer is not None:
+                self.retry_timer.cancel()
+                self.retry_timer = None
+            self.get_logger().info(
+                f"Received StationStatus from {msg.station_identifier!r}; "
+                "advancing the signal queue"
             )
-            return
-
-        if acknowledgement.get("command_id") == self.command_id:
-            self.command_pending = False
-            self.retry_timer.cancel()
-            self.get_logger().info(f"ESP32 acknowledged command {self.command_id}")
-
-    def make_wifi_message(self, command: int, command_id: str) -> String:
-        self.get_logger().info(f"{command}")
-        if command == 30:
-            payload = {"maintenance": False}
-        elif command == 31:
-            payload = {"maintenance": True}
-        elif command == 32:
-            payload = {"dispensing_side": "A"}
-        elif command == 33:
-            payload = {"dispensing_side": "B"}
-        elif command == 34:
-            payload = {"dispense": True}
-        elif command == 35:
-            payload = {"dispense": True, "dispensing_side": "A"}
-        elif command == 36:
-            payload = {"dispense": True, "dispensing_side": "B"}
-        elif command == 39:
-            payload = {"byte_array_test": [3, 2, 1]}
-        elif command == 40:
-            payload = {"byte_array_test": [0, 1, 2, 3]}
-        elif command == 41:
-            payload = {"bool_array_test": [False, True, False]}
-        elif command == 42:
-            payload = {"bool_array_test": [False, False, False, False]}
-        elif command == 43:
-            payload = {"int_array_test": [6, 7, 8]}
-        elif command == 44:
-            payload = {"int_array_test": [256, 257, 258, 259]}
-        elif command == 45:
-            payload = {"double_array_test": [69.69, 69.69]}
-        elif command == 46:
-            payload = {"double_array_test": [67.67, 69.42]}
-        elif command == 47:
-            payload = {"string_array_test": ["World", "Hello"]}
-        elif command == 48:
-            payload = {"string_array_test": ["Hello", "World"]}
-        elif command == 50:
-            payload = {"int_test": 9223372036854775805}
-        else:
-            raise ValueError(f"Unsupported command: {command}")
-
-        payload["command_id"] = command_id
-        return String(data=json.dumps(payload))
 
 
 def main(args=None):
     rclpy.init(args=args)
-    node = ESP_cmd()
+    node = None
     try:
-        while rclpy.ok() and node.command_pending:
-            rclpy.spin_once(node, timeout_sec=1.0)
+        node = ESPCommandNode()
+        rclpy.spin(node)
     finally:
-        node.destroy_node()
+        if node is not None:
+            node.destroy_node()
         rclpy.shutdown()
 
 

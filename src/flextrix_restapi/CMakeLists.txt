@@ -14,6 +14,8 @@ install(
   PROGRAMS 
     flextrix_restapi/read_esp.py
     flextrix_restapi/esp_cmd.py
+    flextrix_restapi/esp_cmd_array.py
+    flextrix_restapi/pcb_dispense.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

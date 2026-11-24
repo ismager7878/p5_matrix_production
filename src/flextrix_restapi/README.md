@@ -23,10 +23,32 @@ source install/setup.bash
 
 ``` ros2 topic pub --once /station_esp/e4e11ae12a2c47d5a2bcf0abd56f2059/cmd std_msgs/String {"data: activate"} ```
 
-To publish a WiFi command with `esp_cmd.py`, set its ROS 2 parameters when starting the node:
+`restapi.launch.py` starts two persistent signal-service nodes. Call the scalar service with a `rcl_interfaces/ParameterValue` for `value`. Its `type` field determines the signal's wire type:
 
 ```bash
-ros2 run flextrix_restapi esp_cmd.py --ros-args -p command:=31
+ros2 service call   \
+  /station_esp/a401326602484881b0a2dae3b7a99bff/call_send_to_esp \
+  flextrix_msgs/srv/SendSignalDescriptor \
+  "{signal_name: string_array_test, value: {type: 9, string_array_value: ['Hello','World']}}"
 ```
 
-`command` accepts `30`, `31`, `32`, `33`, `34`, `35`, `36`, `39`-`48`, or `50` (default: `30`). The node republishes the command every second until the ESP32 acknowledges its command ID. This requires the updated ESP32 firmware and the bridge configuration exposing the `/ack` topic.
+```bash
+ros2 service call \
+  /station_esp/a401326602484881b0a2dae3b7a99bff/call_send_to_esp \
+  flextrix_msgs/srv/SendSignalDescriptor \
+  "{signal_name: byte_array_test, value: {type: 5, integer_array_value: [0, 1]}}"
+```
+
+
+The `value.type` field uses `rcl_interfaces/ParameterType` codes: bool `1`, integer `2`, double `3`, string `4`, byte array `5`, bool array `6`, integer array `7`, double array `8`, and string array `9`. Set the matching value field in `ParameterValue`.
+
+To send multiple signals in one command, use the array service. `values` must be a typed array and `value_types` is optional (an empty array means infer the wire type for each value):
+
+```bash
+ros2 service call \
+  /station_esp/a401326602484881b0a2dae3b7a99bff/call_send_to_esp_array \
+  flextrix_msgs/srv/SendSignalDescriptors \
+  "{signal_names: ['servo_A_pos', 'servo_B_pos'], values: {type: 7, integer_array_value: [110, 110]}, value_types: [2, 2]}"
+```
+
+Both services publish to the bridge's `send_to_esp` topic and retry the active command every second. Accepted requests are queued; each `StationStatus` received on `receive_from_esp` advances the queue. Status messages are not correlated with commands and may be periodic, so a response or status does not prove that the ESP32 received or applied a command. Values in one array request must share an array type. The scalar service can send one signal with an array value.

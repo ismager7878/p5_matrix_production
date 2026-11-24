@@ -21,14 +21,12 @@ set(msg_files
   "msg/XbotStatusArray.msg"
   "msg/StationStatus.msg"
   "msg/SignalDescriptor.msg"
-)
-
-set(action_files
-  "action/ExecuteJob.action"
+  "msg/SignalDescriptorArray.msg"
 )
 
 set(srv_files
-  ## set srv files here
+  "srv/SendSignalDescriptor.srv"
+  "srv/SendSignalDescriptors.srv"
 )
 
 set(action_files
@@ -38,7 +36,7 @@ set(action_files
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   ${msg_files}
-  #${srv_files}
+  ${srv_files}
   DEPENDENCIES std_msgs geometry_msgs rcl_interfaces unique_identifier_msgs action_msgs
 )
 

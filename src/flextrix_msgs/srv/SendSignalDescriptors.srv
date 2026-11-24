@@ -1,0 +1,6 @@
+string[] signal_names
+rcl_interfaces/ParameterValue values
+int32[] value_types
+---
+bool success
+string message
