@@ -92,9 +92,15 @@ class PythonNode(Node):
         goal_handle.publish_feedback(feedback)
 
         time.sleep(cycle_time)
-
         self.status.status = Station.IDLE
         goal_handle.succeed()
+        
+        if Station.MOUNT_PCB in self.status.supported_operations:
+            if self.status.rotation > 0:
+                self.status.rotation -= 180
+            else:
+                self.status.rotation += 180
+            self.get_logger().info(f'Flipped phone, new rotation: {self.status.rotation} degrees')
 
         result = ActivateStation.Result()
         result.success = True

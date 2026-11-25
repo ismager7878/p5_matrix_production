@@ -28,7 +28,7 @@ import time
 import json
 import threading
 
-def run_start_up_routine(withMasterShip = True) -> bool:
+def run_start_up_routine(table_config_path: str, withMasterShip = True) -> bool:
         # connect to PMC
         print("Connecting to Planar Motor Controller....")
 
@@ -168,20 +168,111 @@ def run_start_up_routine(withMasterShip = True) -> bool:
             if(status.zone_state == pm.ZONESTATE.ACTIVATED_FENCED):
                 pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.REMOVE_FENCE)
         
-        for xbot_id in xbot_ids.xbot_ids_array:
-            pmc.rotary_motion_p2p(2, xbot_id, pm.ROTATIONMODE.NO_ANGLE_WRAP, 0, 50, 100, pm.POSITIONMODE.ABSOLUTE)
-        
-        xbots_rotated = False
-        while not xbots_rotated:
-            xbots_statuses = pmc.get_all_xbot_info(pm.ALLXBOTSFEEDBACKOPTION.POSITION)
-            states = list(map(lambda xbot: xbot.xbot_state , xbots_statuses.all_xbot_info_list))
-            if all(state == pm.XBOTSTATE.XBOT_IDLE for state in states):
-                xbots_rotated = True
-            
-        print("All xbots are not rotated and all fences removed")
-            
+        print("All fences removed")
+
+        # Rotating needs a whole flyway of room, so every xbot first gets a flyway centre of its own
+        if not centre_and_rotate_xbots(table_config_path):
+            print("Failed to centre and rotate the xbots")
+            return False
+
         # all parts passed, return success
         return True
+
+
+def read_flyway_centres(table_config_path: str) -> list[list[float]]:
+    """Centre [x, y] in metres of every flyway in the PMC table config. Flyways are 0.240 m with 0-based row/col."""
+    # The PMC writes the config with a trailing NUL terminator; strip it.
+    with open(table_config_path, 'rb') as f:
+        root = ET.fromstring(f.read().replace(b'\x00', b''))
+    layout_el = root.find('./flw/layout')
+    if layout_el is None:
+        print("Could not find layout element")
+        return []
+
+    row_els = layout_el.findall('./mapping/row/value')
+    col_els = layout_el.findall('./mapping/col/value')
+
+    flyways = []
+    for col_el, row_el in zip(col_els, row_els):
+        if isinstance(col_el.text, str) and isinstance(row_el.text, str):
+            flyways.append([int(col_el.text) * 0.24 + 0.12, int(row_el.text) * 0.24 + 0.12])
+    return flyways
+
+
+def centre_and_rotate_xbots(table_config_path: str, rotation_deg: float = 0.0, timeout: float = 60.0) -> bool:
+    """Move every xbot to the centre of its own flyway, then rotate them all to rotation_deg.
+
+    Each xbot gets the free flyway nearest to it (closest pairs first), so they travel as little as possible. Waits on
+    positions and angles, not just IDLE, because xbots still report IDLE for a moment right after a command is sent.
+    """
+    flyways = read_flyway_centres(table_config_path)
+    xbots = pmc.get_all_xbot_info(pm.ALLXBOTSFEEDBACKOPTION.POSITION).all_xbot_info_list
+    if len(xbots) == 0:
+        return True
+    if len(xbots) > len(flyways):
+        print(f"Cannot centre {len(xbots)} xbots on {len(flyways)} flyways")
+        return False
+    if len(xbots) > 10:
+        print(f"Cannot centre {len(xbots)} xbots in one autodrive command (max 10)")
+        return False
+
+    # Closest xbot/flyway pairs first, each xbot and flyway used once
+    pairs = sorted(
+        (np.hypot(xbot.x_pos - flyway[0], xbot.y_pos - flyway[1]), xbot.xbot_id, i)
+        for xbot in xbots for i, flyway in enumerate(flyways)
+    )
+    targets: dict[int, list[float]] = {}
+    used_flyways = set()
+    for _, xbot_id, i in pairs:
+        if xbot_id in targets or i in used_flyways:
+            continue
+        targets[xbot_id] = flyways[i]
+        used_flyways.add(i)
+
+    print("Moving every xbot to the centre of its own flyway...")
+    for xbot_id, target in targets.items():
+        print(f"  XBOT {xbot_id}: ({target[0]:.3f}, {target[1]:.3f})")
+    xbot_ids = list(targets)
+    try:
+        pmc.auto_driving_motion_si(len(xbot_ids), pm.ASYNCOPTIONS.MOVEALL, xbot_ids,
+                                   [t[0] for t in targets.values()], [t[1] for t in targets.values()], False)
+    except Exception as e:
+        print(f"Autodrive to the flyway centres failed: {e}")
+        return False
+
+    def centred(xbot) -> bool:
+        target = targets[xbot.xbot_id]
+        return abs(xbot.x_pos - target[0]) < 0.002 and abs(xbot.y_pos - target[1]) < 0.002
+
+    if not wait_for_xbots(centred, timeout):
+        print("Timed out waiting for the xbots to reach their flyway centres")
+        return False
+
+    print(f"Rotating every xbot to {rotation_deg:.1f} degrees...")
+    for xbot_id in xbot_ids:
+        pmc.rotary_motion_p2p(2, xbot_id, pm.ROTATIONMODE.NO_ANGLE_WRAP, float(np.radians(rotation_deg)), 50, 100, pm.POSITIONMODE.ABSOLUTE)
+
+    def rotated(xbot) -> bool:
+        difference = (np.degrees(xbot.rz_pos) - rotation_deg + 180) % 360 - 180
+        return abs(difference) < 0.1
+
+    if not wait_for_xbots(rotated, timeout):
+        print("Timed out waiting for the xbots to rotate")
+        return False
+
+    print("All xbots are centred on their flyways and rotated")
+    return True
+
+
+def wait_for_xbots(condition, timeout: float) -> bool:
+    """Poll until every xbot is idle and condition(xbot_info) holds for all of them, or the timeout runs out."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        xbots = pmc.get_all_xbot_info(pm.ALLXBOTSFEEDBACKOPTION.POSITION).all_xbot_info_list
+        if all(x.xbot_state == pm.XBOTSTATE.XBOT_IDLE and condition(x) for x in xbots):
+            return True
+        time.sleep(0.1)
+    return False
 
 
 class StationType:
@@ -314,7 +405,12 @@ class TransferType:
     MOVING = 1
     PROCESSING = 2
     DONE = 3
-    
+
+    # Approach stages of a MOVING transfer: autodrive to the station centre, rotate there, then drive to the local position
+    APPROACH_CENTRE = 0
+    APPROACH_LOCAL = 1
+    APPROACH_DONE = 2
+
     def __init__(self, index: int, phone_serial: int, process_id: str, xbot_id: int, from_station = None, to_station = None, local = False, managed_by: str | None = None, is_manager: bool = False):
         self.index = index  # Will be set when the transfer is added to an order's plan
         self.xbot_id = xbot_id
@@ -327,6 +423,8 @@ class TransferType:
         self.is_manager = is_manager
         self.managed_by: str | None = managed_by  # If this is a local transfer, the index of the managing transfer
         self.locals_ready = False  # Whether local transfers can start (the managing transfer is done)
+        self.approach = TransferType.APPROACH_CENTRE
+        self.local_offset = [0.0, 0.0]  # Offset of the process position from the station centre, in mm, in station coordinates
     
   
 class OrderType:
@@ -570,12 +668,12 @@ class Planner(Node):
         
         self._lock = threading.Lock()
         
-        run_start_up_routine()
-        
-        self.executing = False
-        
         self.TABLE_CONFIG_PATH = "/home/ws/src/flextrix_description/config/pmc_config.xml"
-        
+
+        run_start_up_routine(self.TABLE_CONFIG_PATH)
+
+        self.executing = False
+
         self.non_station_grid: list[list[float]] = []
 
         # Before the first block every xbot is moved onto its own grid cell, so none starts on a station
@@ -636,31 +734,10 @@ class Planner(Node):
         self.get_logger().info('Planner node has been started.')
         
     def generate_non_station_grid(self):
-        tree = ET.parse(self.TABLE_CONFIG_PATH)
-        root = tree.getroot()
-        layout_el = root.find('./flw/layout')
-        
-        
-        if layout_el == None:
-            print("Could not finde layout element")
+        flyways = read_flyway_centres(self.TABLE_CONFIG_PATH)
+        if len(flyways) == 0:
             return
-        
-        row_el = layout_el.findall('./mapping/row/value')
-        
-        if row_el is None:
-            print("Could not find rows")
-            return
-        
-        flyways = []
-        
-        for index, col_el in enumerate(layout_el.findall('./mapping/col/value')):
-            col_num = int(col_el.text) if isinstance(col_el.text, str) else None
-            row = row_el[index]
-            row_num = int(row.text) if isinstance(row.text, str) and row != None else None
-            
-            if col_num != None and row_num != None:
-                flyways.append([col_num*0.24 + 0.12, row_num*0.24 + 0.12])
-                 
+
         with self._lock:
             station_positions = [s.position for s in self.stations]
         
@@ -785,18 +862,15 @@ class Planner(Node):
                     self.get_logger().error(f'Target station {transfer.to_station} is occupied by xbot {target_station.xbot_id}, cannot move phone {phone.serial_nr} in order {current_order.order_nr}.')
                     continue
                 
-            rot_matix = np.array([[np.cos(np.radians(target_station.rotation)), -np.sin(np.radians(target_station.rotation))],
-                                  [np.sin(np.radians(target_station.rotation)), np.cos(np.radians(target_station.rotation))]])
-            
-            local_postion = (rot_matix @ np.array(local_postion)).tolist()
-            # Station positions are 1-based flyway cells, each flyway is 0.240 m with its centre 0.120 m in from the corner.
-            # The local position (e.g. a hole) is an offset in mm from that centre
-            target_table_position = (np.array(target_station.position) + np.array(local_postion) / 1000).tolist()
-            
+            # The autodriver only brings the xbot to the station centre. get_arrived_unfinished_transfers rotates it there and
+            # then drives it to the local position, using the station rotation at that moment
+            transfer.local_offset = list(local_postion)
+            transfer.approach = TransferType.APPROACH_CENTRE
+
             xbot_ids.append(transfer.xbot_id)
-            target_x_positions.append(target_table_position[0])
-            target_y_positions.append(target_table_position[1])
-            
+            target_x_positions.append(target_station.position[0])
+            target_y_positions.append(target_station.position[1])
+
             transfer.state = TransferType.MOVING
             
             self.active_transfers.append(transfer)
@@ -1059,35 +1133,77 @@ class Planner(Node):
         
     
     def get_arrived_unfinished_transfers(self) -> list[TransferType]:
-        """Return a list of transfers that have arrived at their target station but are not yet done."""
+        """Return the transfers whose xbot is now ready at its target station. Each transfer is returned only once.
+
+        A transfer goes through three stages:
+        - APPROACH_CENTRE: the autodriver brings the xbot to the station centre. Once it is there, it is rotated to the station rotation.
+        - APPROACH_LOCAL: the rotation is right, so the xbot is driven from the centre to the process's local position
+          (e.g. a hole), rotated by the station rotation. A process without a local position stays at the centre.
+        - APPROACH_DONE: the xbot is at the local position and the transfer is returned as arrived.
+        Positions are checked, not just IDLE, because an xbot still reports IDLE for a moment after a command is sent.
+        """
         arrived_transfers = []
         for transfer in self.active_transfers:
-            if transfer.state == TransferType.MOVING:
-                xbot_status = next((x for x in self.xbots if x.xbot_id == transfer.xbot_id), None)
-                if xbot_status is None:
-                    self.get_logger().error(f'No status for xbot {transfer.xbot_id}.')
-                    continue
-                
-                target_station = next((s for s in self.stations if s.station_id == transfer.to_station), None)
-                if target_station is None:
-                    self.get_logger().error(f'No status for station {transfer.to_station}.')
-                    continue
-                
+            if transfer.state != TransferType.MOVING or transfer.approach == TransferType.APPROACH_DONE:
+                continue
+
+            xbot_status = next((x for x in self.xbots if x.xbot_id == transfer.xbot_id), None)
+            if xbot_status is None:
+                self.get_logger().error(f'No status for xbot {transfer.xbot_id}.')
+                continue
+
+            target_station = next((s for s in self.stations if s.station_id == transfer.to_station), None)
+            if target_station is None:
+                self.get_logger().error(f'No status for station {transfer.to_station}.')
+                continue
+
+            if xbot_status.status != pm.XBOTSTATE.XBOT_IDLE:
+                continue
+
+            xbot_position = [xbot_status.position.pose.position.x, xbot_status.position.pose.position.y]
+            local_target = self.local_target_position(target_station, transfer.local_offset)
+
+            if transfer.approach == TransferType.APPROACH_CENTRE:
+                if not self.at_position(xbot_position, target_station.position):
+                    continue  # Still autodriving to the station centre
+
                 rotation = target_station.rotation
-                xbot_rotation = self.quat_to_yaw(xbot_status.position.pose.orientation) if xbot_status is not None else None
-                
-                self.get_logger().info(f'Xbot {xbot_status.xbot_id} is at position ({xbot_status.position.pose.position.x:.3f}, {xbot_status.position.pose.position.y:.3f}) with rotation {xbot_rotation:.1f}°; target station {target_station.station_id} has rotation {rotation:.1f}°.', throttle_duration_sec=2.0)
-                
-                if(rotation is not None and xbot_rotation is not None and abs(rotation - xbot_rotation) > 0.1):
-                    if(xbot_status.status == pm.XBOTSTATE.XBOT_IDLE):
-                        self.get_logger().info(f'Xbot {xbot_status.xbot_id} is idle but its rotation {xbot_rotation:.1f}° does not match station {target_station.station_id} rotation {rotation:.1f}°, waiting for it to rotate.', throttle_duration_sec=2.0)
-                        pmc.rotary_motion_p2p(2, xbot_status.xbot_id, pm.ROTATIONMODE.NO_ANGLE_WRAP, float(np.radians(rotation)), 50, 100, pm.POSITIONMODE.ABSOLUTE)
-                        continue  # Wait for the xbot to rotate before marking the transfer as arrived
-                    
-                if xbot_status.status == pm.XBOTSTATE.XBOT_IDLE:
-                    arrived_transfers.append(transfer)
-                    
+                xbot_rotation = self.quat_to_yaw(xbot_status.position.pose.orientation)
+                if abs(self.angle_difference(rotation, xbot_rotation)) > 0.1:
+                    self.get_logger().info(f'Xbot {xbot_status.xbot_id} is at the centre of station {target_station.station_id} with rotation {xbot_rotation:.1f}°, rotating it to {rotation:.1f}°.', throttle_duration_sec=2.0)
+                    pmc.rotary_motion_p2p(2, xbot_status.xbot_id, pm.ROTATIONMODE.NO_ANGLE_WRAP, float(np.radians(rotation)), 50, 100, pm.POSITIONMODE.ABSOLUTE)
+                    continue  # Wait for the rotation before driving to the local position
+
+                transfer.approach = TransferType.APPROACH_LOCAL
+                if not self.at_position(xbot_position, local_target):
+                    self.get_logger().info(f'Xbot {xbot_status.xbot_id} is rotated at station {target_station.station_id}, driving to local position ({local_target[0]:.3f}, {local_target[1]:.3f}).')
+                    pmc.linear_motion_si(2, xbot_status.xbot_id, pm.POSITIONMODE.ABSOLUTE, pm.LINEARPATHTYPE.DIRECT, local_target[0], local_target[1], 0.0, 50, 100, 0.0)
+                    continue
+
+            if not self.at_position(xbot_position, local_target):
+                continue  # Still driving to the local position
+
+            transfer.approach = TransferType.APPROACH_DONE
+            arrived_transfers.append(transfer)
+
         return arrived_transfers
+
+    def local_target_position(self, station: StationType, local_offset: list[float]) -> list[float]:
+        """Global position of a local offset (mm, station coordinates) at a station, rotated by the station rotation."""
+        angle = np.radians(station.rotation)
+        rot_matrix = np.array([[np.cos(angle), -np.sin(angle)],
+                               [np.sin(angle), np.cos(angle)]])
+        offset = rot_matrix @ np.array(local_offset, dtype=float)
+        return (np.array(station.position) + offset / 1000).tolist()
+
+    @staticmethod
+    def at_position(position: list[float], target: list[float], tolerance: float = 0.002) -> bool:
+        return abs(position[0] - target[0]) < tolerance and abs(position[1] - target[1]) < tolerance
+
+    @staticmethod
+    def angle_difference(a: float, b: float) -> float:
+        """Smallest signed difference a - b in degrees, so 270 and -90 count as equal."""
+        return (a - b + 180) % 360 - 180
         
     def process_finished_transfers(self, order: OrderType) -> None:
         finished = [t for t in self.active_transfers if t.state == TransferType.DONE]
@@ -1153,6 +1269,7 @@ class Planner(Node):
                 self.get_logger().info(f'Transfer {transfer.index} of phone {transfer.phone_serial} has arrived at station {transfer.to_station}.')
                 if not self.activate_station(transfer):
                     self.get_logger().error(f'Failed to activate station {transfer.to_station} for transfer {transfer.index} of phone {transfer.phone_serial}.')
+                    transfer.approach = TransferType.APPROACH_LOCAL  # Report it as arrived again next tick, so the activation is retried
                     continue
                 
             finished_transfers = [t for t in self.active_transfers if t.state == TransferType.DONE]

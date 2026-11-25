@@ -31,7 +31,7 @@ int8 status
 string station_id
 
 string position
-int8 rotation
+int16 rotation
 
 string operation_margins #Margin values for how much space is needed for the stations sequence of local operations(If it has any), and can either be symetric or defined for each side: Ex. "x_marign,y_margin" or "margin_top, margin_right, margin_bottom, margin_left".
 

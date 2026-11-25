@@ -14,8 +14,11 @@ def create_flyway_el(index, x, y):
     
 
 def create_flyway_els(xml_path):
-    tree = ET.parse(xml_path)
-    root = tree.getroot()
+    # The PMC writes the config with a trailing C-style NUL terminator,
+    # which expat rejects as an invalid token. Strip NULs before parsing.
+    with open(xml_path, 'rb') as f:
+        data = f.read().replace(b'\x00', b'')
+    root = ET.fromstring(data)
     layout_el = root.find('./flw/layout')
     
     if layout_el == None:
@@ -79,6 +82,14 @@ if(not is_connected):
     exit(1)
     
 save_config = pmc.save_pmc_config_xml_file(PMC_CONFIG_PATH)
+
+# Strip the PMC's trailing NUL terminator so the file on disk is valid XML
+# for every reader (planner, git diff, etc.).
+with open(PMC_CONFIG_PATH, 'rb') as f:
+    _cfg = f.read()
+if b'\x00' in _cfg:
+    with open(PMC_CONFIG_PATH, 'wb') as f:
+        f.write(_cfg.replace(b'\x00', b''))
 
 flyway_els = create_flyway_els(PMC_CONFIG_PATH)
 
