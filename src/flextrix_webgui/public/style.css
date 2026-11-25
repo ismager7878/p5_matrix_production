@@ -97,6 +97,109 @@ main {
   padding: 1.75rem;
 }
 
+.section-title {
+  margin: 0 0 0.75rem;
+  color: var(--text-dim);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.orders {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 0.9rem;
+  margin-bottom: 2rem;
+}
+
+.order-card {
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-left: 3px solid var(--status-off);
+  border-radius: 4px;
+  padding: 0.85rem 1rem;
+}
+
+.order-card.motion { border-left-color: var(--status-motion); }
+.order-card.idle { border-left-color: var(--status-idle); }
+.order-card.wait { border-left-color: var(--status-wait); }
+.order-card.error { border-left-color: var(--status-error); }
+
+.phone-progress {
+  display: flex;
+  height: 0.4rem;
+  margin-top: 0.6rem;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--panel-border);
+}
+
+.phone-progress .wait { background: var(--status-wait); }
+.phone-progress .motion { background: var(--status-motion); }
+.phone-progress .idle { background: var(--status-idle); }
+
+.phone-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+  margin-top: 0.5rem;
+  font-size: 0.78rem;
+  color: var(--text-dim);
+}
+
+.phone-count {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.phone-count b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.phone-list {
+  margin-top: 0.6rem;
+  font-size: 0.8rem;
+}
+
+.phone-list summary {
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.phone-list ul {
+  max-height: 14rem;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.phone-list li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.25rem 0;
+  border-top: 1px solid var(--panel-border);
+}
+
+.phone-variant {
+  overflow: hidden;
+  color: var(--text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.order-card-msg:not(:empty) {
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.order-card.error .order-card-msg { color: var(--status-error); }
+
 .fleet {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
@@ -165,3 +268,167 @@ main {
   font-size: 0.72rem;
   color: var(--text-dim);
 }
+
+/* ------------------------------------------------------------------ buttons */
+
+.tablebar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.btn {
+  padding: 0.5rem 1rem;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.btn:hover:not(:disabled) { border-color: var(--text-dim); }
+.btn:disabled { opacity: 0.4; cursor: default; }
+
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.btn.primary:hover:not(:disabled) { filter: brightness(1.1); }
+.btn.small { padding: 0.25rem 0.65rem; font-size: 0.8rem; }
+.btn.danger { color: var(--status-error); }
+
+/* -------------------------------------------------------------- order dialog */
+
+.order-dialog {
+  width: min(560px, calc(100vw - 2rem));
+  max-height: calc(100vh - 4rem);
+  padding: 0;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+}
+
+.order-dialog::backdrop { background: rgb(0 0 0 / 0.6); }
+
+.order-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.25rem 1.5rem;
+}
+
+.order-head,
+.order-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.order-head h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.order-nr {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-dim);
+  font-size: 0.9rem;
+}
+
+.order-nr input,
+.qty { width: 5rem; }
+
+.order-dialog input[type="number"],
+.order-dialog select {
+  padding: 0.3rem 0.5rem;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.order-phones {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.phone-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--panel-border);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+}
+
+.phone-card legend {
+  padding: 0 0.35rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.phone-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  font-size: 0.875rem;
+}
+
+.phone-row > label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.phone-label {
+  width: 3.5rem;
+  color: var(--text-dim);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  cursor: pointer;
+}
+
+.check input { accent-color: var(--accent); }
+
+.phone-tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.order-foot { justify-content: flex-end; }
+
+.order-msg {
+  margin-right: auto;
+  font-size: 0.85rem;
+  color: var(--text-dim);
+}
+
+.order-msg.error { color: var(--status-error); }
+
+.order-total {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.order-total.error { color: var(--status-error); }
