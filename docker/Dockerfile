@@ -111,6 +111,12 @@ RUN mkdir -p /home/ws && chown -R $USERNAME:$USERNAME /home/ws
 
 COPY src/ /home/ws/src
 
+USER $USERNAME
+
+RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && rosdep update && rosdep install --from-paths /home/ws/src --ignore-src -y -r"
+
+USER root
+
 FROM base AS dev
 
 COPY docker/entrypoints/dev.sh /entrypoint.sh
@@ -125,7 +131,6 @@ WORKDIR /home/ws
 RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && colcon build" || true
 
 ENTRYPOINT ["/entrypoint.sh"]
-
 
 FROM base AS prod
 
