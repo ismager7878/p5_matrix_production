@@ -67,8 +67,8 @@ def generate_launch_description():
 
     ld.add_action(regenerate_interface_set)
     ld.add_action(start_server_after_regenerate)
-    ld.add_action(read_esp)
-    ld.add_action(esp_cmd)
-    ld.add_action(esp_cmd_array)
+    # ld.add_action(read_esp)
+    # ld.add_action(esp_cmd)
+    # ld.add_action(esp_cmd_array)
 
     return ld

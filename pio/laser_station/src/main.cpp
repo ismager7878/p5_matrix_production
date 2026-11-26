@@ -7,141 +7,111 @@
 #include <errno.h>
 #include <utility>
 #include <vector>
+#include <format>
+#include <algorithm>
 
-#define LED_PIN 8
-#define LED_COUNT 1
+#include "PinMaps.hpp"
+#include "RosTypes.hpp"
 
-// WiFi and WebSocket configuration
-const char* stationID = "a401326602484881b0a2dae3b7a99bff"; // ORIGNAL UUID: "a4013266-0248-4881-b0a2-dae3b7a99bff";
-const char* SSID = "TP-Link_285E"; // "TP-Link_21A1"; // 
-const char* PASS = "gruppe543"; // "75237547";
-const char* SERVER = "192.168.0.106"; // "192.168.1.102"; 
-String WS_PATH = "/capability"; // The path of the websocket where messages are transmitted and received
+//------------------ STATION CONFIGURATION -------------
 
+const char* STATION_ID = "a401326602484881b0a2dae3b7a99bff"; // ORIGNAL UUID: "a4013266-0248-4881-b0a2-dae3b7a99bff";
+const char* SSID = "Andreas' droid"; // "TP-Link_21A1"; // 
+const char* PASS = "kageergodt"; // "75237547";
+const char* SERVER = "192.168.9.202"; // "192.168.1.102"; 
+const String WS_PATH = "/capability"; // The path of the websocket where messages are transmitted and received
 const uint16_t WS_PORT = 9000; // Currently assigned as http port to transmit websocket data
 
-// Number of signal values of each compatible datatype
-const uint8_t signal_count_bool = 1;
-const uint8_t signal_count_int = 4;
-const uint8_t signal_count_double = 2;
-const uint8_t signal_count_string = 1;
+const uint32_t STATUS_PUBLISH_INTERVAL_MS = 500; // Publish status every 500 ms
 
-// ATTENTION: THERE CAN ONLY BE ONE VECTOR OF EACH OF THE BELOW DATATYPES!!!
-// Notice throughout the program that when said arrays are called,
-// they are not done so as arrays of vectors.
-// They are, rather called in if statements stating if e.g. 
-// signal_count_byte_array == 1
-const bool signal_count_byte_array = 1;
-const bool signal_count_bool_array = 1; 
-const bool signal_count_int_array = 1;
-const bool signal_count_double_array = 1;;
-const bool signal_count_string_array = 1;
-
-// Number of signal values sent via wifi
-const uint8_t signal_count =  signal_count_bool + 
-                              signal_count_int + 
-                              signal_count_double + 
-                              signal_count_string + 
-                              signal_count_byte_array +
-                              signal_count_bool_array +
-                              signal_count_int_array +
-                              signal_count_double_array +
-                              signal_count_string_array;
-
-struct SignalDescriptor {
-  // Booleans
-  String bool_name[signal_count_bool]           = {"bool_test"};
-  uint8_t bool_direction[signal_count_bool]     = {2};
-  uint8_t bool_type                             = 1;
-  bool bool_value[signal_count_bool]            = {0};
-
-  // Integers
-  String int_name[signal_count_int]             = {"int_test", "station_state", "servo_A_pos", "servo_B_pos"};
-  uint8_t int_direction[signal_count_int]       = {2, 2, 1, 1};
-  uint8_t int_type                              = 2;
-  int64_t int_value[signal_count_int]           = {0, 255, 0, 0};
-
-  // double
-  String double_name[signal_count_double]       = {"double_test", "distance_1"};
-  uint8_t double_direction[signal_count_double] = {2, 0};
-  uint8_t double_type                           = 3;
-  double double_value[signal_count_double]      = {0.0, 0.0};
-
-  // Strings
-  String string_name[signal_count_string]       = {"string_test"};
-  uint8_t string_direction[signal_count_string] = {2};
-  uint8_t string_type                           = 4;
-  String string_value[signal_count_string]      = {"0"};
-
-  // Vector array of bytes (uint8_t)
-  String byte_array_name                        = "byte_array_test";
-  uint8_t byte_array_direction                  = 2;
-  uint8_t byte_array_type                       = 5;
-  std::vector<uint8_t> byte_array_value         = std::vector<uint8_t>({0});
-
-  // Vector array of bools
-  String bool_array_name                        = "bool_array_test";
-  uint8_t bool_array_direction                  = 2;
-  uint8_t bool_array_type                       = 6;
-  std::vector<bool> bool_array_value            = std::vector<bool>({0});
-
-  // Vector array of integers
-  String int_array_name                         = "int_array_test";
-  uint8_t int_array_direction                   = 2;
-  uint8_t int_array_type                        = 7;
-  std::vector<int64_t> int_array_value          = std::vector<int64_t>({0});
-
-  // Vector array of doubles
-  String double_array_name                      = "double_array_test";
-  uint8_t double_array_direction                = 2;
-  uint8_t double_array_type                     = 8;
-  std::vector<double> double_array_value        = std::vector<double>({0.0});
-
-  // Vector array of string
-  String string_array_name                      = "string_array_test";
-  uint8_t string_array_direction                = 2;
-  uint8_t string_array_type                     = 9;
-  std::vector<String> string_array_value        = std::vector<String>({"0"});
+const std::vector<RosTypes::Operation> supported_operations = {
+  RosTypes::MOUNT_PCB
 };
 
-SignalDescriptor signal_stored;
-
-// This enum is dedicated to provide context of which signals are used when
-enum signal_names {
-  // Booleans
-
-  // int
-  SIGNAL_STATION_STATE = 1,
-  SIGNAL_SERVO_A_POS = 2,
-  SIGNAL_SERVO_B_POS = 3,
-
-  // double
-  SIGNAL_DISTANCE_1 = 1,
-
-  // String
-
-  // byte array
-
-  // Bool array
-  
-  // Int array
-
-  // Double array
-
-  // String array
+// PinMapElement: {name, pin, direction, type}
+// Supported pin types: SERVO, DIST_SENSOR, ON_OFF
+std::vector<PinMaps::PinMapElement> pin_map = {
+  {"servo_A", 7, PinMaps::WRITE, PinMaps::SERVO},
+  {"dist_sensor", {6, 5}, PinMaps::READ, PinMaps::DIST_SENSOR},
 };
 
-/*
-THIS IS WHAT IS USED SPECIFICALLY FOR THE PCB STATION
-REMOVE THE BELOW AND EVERYTHING THAT USES SAID VARIABLES AND FUNCTIONS FOR OTHER STATIONS
-*/
+// ------------- ANYTHING BELOW THIS LINE IS NOT STATION SPECIFIC AND CAN BE USED FOR ALL STATIONS. ---------------------
 
-// Pin definitions
-const uint8_t servoPin_A = 10; // Servo pin 1
-const uint8_t servoPin_B = 11; // Servo pin 2
-const uint8_t trigPin = 2;     // Ultrasonic sensor trigger
-const uint8_t echoPin = 3;     // Ultrasonic sensor echo
 
+#define LED_PIN 9
+#define LED_COUNT 1
+
+const int PWM_FREQ = 50;
+const int PWM_RES = 14;
+
+WebSocketsClient ws;
+Adafruit_NeoPixel status_led(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
+RosTypes::StatusMsg station_status = RosTypes::StatusMsg(STATION_ID, RosTypes::OFFLINE, supported_operations, {});
+
+static uint32_t pubSeq = 0; // Publisher sequence indicates which sequence of data is being transmitted
+
+void servoWrite(int servoPin, int angle) {
+  int us = map(angle, 0, 180, 500, 2400);   // the range 500-2400 provides full travel between 0 and 180 degrees
+  ledcWrite(servoPin, (uint32_t)((us / 20000.0) * ((1 << PWM_RES) - 1)));
+}
+
+
+void initialize_pin_map() {
+  for (const auto& pin : pin_map) {
+    // Distance sensors always need an output trigger and an input echo, regardless of
+    // the signal's direction (which is READ from ROS' point of view).
+    if (pin.type == PinMaps::DIST_SENSOR) {
+      pinMode(pin.pins[0], OUTPUT); // Trigger pin
+      digitalWrite(pin.pins[0], LOW);
+      pinMode(pin.pins[1], INPUT);  // Echo pin
+      continue;
+    }
+
+    if (pin.direction == PinMaps::WRITE || pin.direction == PinMaps::READ_WRITE) {
+      pinMode(pin.pin, OUTPUT);
+      if (pin.type == PinMaps::ON_OFF) {
+        digitalWrite(pin.pin, LOW); // Ensure that all ON_OFF pins are LOW at startup
+      }
+
+      if (pin.type == PinMaps::SERVO) {
+        ledcAttach(pin.pin, PWM_FREQ, PWM_RES);
+        servoWrite(pin.pin, 0); // Initialize servo to 0 degrees
+      }
+
+
+    } else if (pin.direction == PinMaps::READ) {
+      pinMode(pin.pin, INPUT);
+    }
+  }
+}
+
+void setup_status_messages(){
+  station_status.station_identifier = STATION_ID;
+  station_status.state = RosTypes::OFFLINE;
+  station_status.supported_operations = supported_operations;
+  station_status.signals = {};
+
+  for (const auto& pin : pin_map) {
+    RosTypes::SignalDescriptor signal;
+    signal.name = pin.name;
+    signal.direction = pin.direction;
+
+    if (pin.type == PinMaps::ON_OFF) {
+      signal.value.type = RosTypes::BOOLEAN;
+      signal.value.bool_value = false; // Default to false (LOW)
+    } else if (pin.type == PinMaps::SERVO) {
+      signal.value.type = RosTypes::INTEGER;
+      signal.value.int_value = 0;
+    } else if (pin.type == PinMaps::DIST_SENSOR) {
+      signal.value.type = RosTypes::FLOAT;
+      signal.value.float_value = 0.0; // Default to 0.0 cm
+    }
+
+    station_status.signals.push_back(signal);
+  }
+}
+
+//Signal processing functions
 double read_ultrasonic_sensor(uint8_t trigger_pin, uint8_t echo_pin) {
   digitalWrite(trigger_pin, LOW);
   delayMicroseconds(2);
@@ -149,216 +119,126 @@ double read_ultrasonic_sensor(uint8_t trigger_pin, uint8_t echo_pin) {
   delayMicroseconds(10);
   digitalWrite(trigger_pin, LOW);
 
-  // Read pulses for max 10ms -> get about 100cm max
-  long TIMEOUT_TIME = 10000;
-  unsigned long duration = pulseIn(echo_pin, HIGH, TIMEOUT_TIME);
+  // Wait max 25 ms for the echo, which covers the sensor's ~4 m range
+  const unsigned long TIMEOUT_US = 25000;
+  unsigned long duration = pulseIn(echo_pin, HIGH, TIMEOUT_US);
   if (duration > 0) {
-    return duration * 0.0343 / 2; // distance = time (s) * speed_of_sound (m/s) / 2
+    return duration * 0.0343 / 2; // distance [cm] = time [us] * speed of sound [cm/us] / 2
   }
-  return NULL; // Don't assign anything in case nothing is received by pulse
+  return NAN; // No echo received; the caller decides what to do with a missed read
 }
 
-// Servo frequency and resolution ensures servo rotates according to assigned angle in function servoWrite(int)
-const int freq = 50;
-const int resolution = 14;
+// HC-SR04 style sensors need ~60 ms between pings, otherwise the previous ping's
+// echoes are still bouncing around and reads time out or come back wrong.
+const uint32_t DIST_READ_INTERVAL_MS = 60;
+// Only report 0 ("nothing in range") after this many consecutive misses, so a single
+// dropped echo doesn't make the value flicker to 0.
+const uint8_t DIST_MAX_MISSES = 5;
 
-// Local function used to write to a servo motor an angle to travel to
-void servoWrite(int servoPin, int angle) {
-  int us = map(angle, 0, 180, 500, 2400);   // the range 500-2400 provides full travel between 0 and 180 degrees
-  ledcWrite(servoPin, (uint32_t)((us / 20000.0) * ((1 << resolution) - 1)));
+void perform_reads(){
+  static uint32_t last_read_ms = 0;
+  static uint8_t misses = 0;
+
+  if (millis() - last_read_ms < DIST_READ_INTERVAL_MS) {
+    return;
+  }
+  last_read_ms = millis();
+
+  for (auto& pin : pin_map) {
+    if (pin.direction == PinMaps::READ || pin.direction == PinMaps::READ_WRITE) {
+      if (pin.type == PinMaps::DIST_SENSOR) {
+        double distance = read_ultrasonic_sensor(pin.pins[0], pin.pins[1]);
+        if (isnan(distance)) {
+          if (misses < DIST_MAX_MISSES) {
+            misses++;
+            continue; // Keep the last valid value
+          }
+          distance = 0.0;
+        } else {
+          misses = 0;
+        }
+        for (auto& signal : station_status.signals) {
+          if (signal.name == pin.name) {
+            signal.value.float_value = distance;
+            break;
+          }
+        }
+      }
+    }
+  }
 }
-
-void loop_dispensing() {
-  servoWrite(servoPin_A, signal_stored.int_value[SIGNAL_SERVO_A_POS]);
-  servoWrite(servoPin_B, 180-signal_stored.int_value[SIGNAL_SERVO_B_POS]);
-}
-
-void PCB_station_init() {
-  // initialize pins
-  pinMode(servoPin_A, OUTPUT);
-  pinMode(servoPin_B, OUTPUT);
-  pinMode(trigPin, OUTPUT);
-  pinMode(echoPin, INPUT);
-
-  // Use the LEDC peripheral to control the servo motors
-  ledcAttach(servoPin_A, freq, resolution);
-  ledcAttach(servoPin_B, freq, resolution);
-
-  // tell servo to go to position in variable 'pos'
-  servoWrite(servoPin_A, 180);
-  servoWrite(servoPin_B, 0);
-}
-
-/*
-PCB station variables and functions end here
-*/
-
-WebSocketsClient ws;
-Adafruit_NeoPixel strip(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
-JsonDocument status_msg;
-
-static uint32_t pubSeq = 0; // Publisher sequence indicates which sequence of data is being transmitted
-
-enum LedState {
-  STATION_DISCONNECTED_FROM_WIFI = 255,
-  STATION_OFFLINE = 0,
-  STATION_IDLE = 1,
-  STATION_BUSY = 2,
-  STATION_MAINTENANCE = 3,
-  STATION_FAULT = 4
-};
 
 // Turn on the LED with the color corresponding to the station state
 static void ledOn(uint8_t state) {
-
-  signal_stored.int_value[SIGNAL_STATION_STATE] = state;
-
   switch (state) {
-    case STATION_DISCONNECTED_FROM_WIFI:
-      strip.setPixelColor(0, strip.Color(0, 0, 0));   // Off (other LEDs indicate ESP is on)
+    case RosTypes::OFFLINE:
+      status_led.setPixelColor(0, status_led.Color(0, 0, 0));   // Off (other LEDs indicate ESP is on)
       break;
-    case STATION_OFFLINE:
-      strip.setPixelColor(0, strip.Color(20, 20, 20));  // White
+    case RosTypes::IDLE:
+      status_led.setPixelColor(0, status_led.Color(0, 20, 0));    // Green
       break;
-    case STATION_IDLE:
-      strip.setPixelColor(0, strip.Color(20, 20, 0));   // Yellow
+    case RosTypes::BUSY:
+      status_led.setPixelColor(0, status_led.Color(20, 20, 0));   // Yellow
       break;
-    case STATION_BUSY:
-      strip.setPixelColor(0, strip.Color(0, 20, 0));    // Green
+    case RosTypes::MAINTENANCE:
+      status_led.setPixelColor(0, status_led.Color(0, 0, 20));    // Blue
       break;
-    case STATION_MAINTENANCE:
-      strip.setPixelColor(0, strip.Color(0, 0, 20));    // Blue
+    case RosTypes::FAULT:
+      status_led.setPixelColor(0, status_led.Color(20, 0, 0));    // Red
       break;
-    case STATION_FAULT:
-      strip.setPixelColor(0, strip.Color(20, 0, 0));    // Red
+    case RosTypes::WAITING_FOR_ROS:
+      status_led.setPixelColor(0, status_led.Color(20, 0, 0));   // Purple
+      break;
+    default:
+      status_led.setPixelColor(0, status_led.Color(20, 20, 20)); // White for unknown state
       break;
   }
-  strip.show();
+  status_led.show();
 }
 
 // Build the JSON status payload sent to the server. This describes the station's
 // identity, state, supported operations and the current values of all signals so
 // the controller can decide whether to accept new commands or report a fault.
-static void constructStatusMsg(JsonDocument &doc, uint8_t state) {
+static void constructStatusMsg(JsonDocument &doc) {
   doc.clear();
 
-  doc["station_identifier"] = stationID;
-  doc["state"] = state;
+  doc["station_identifier"] = STATION_ID;
+  doc["state"] = station_status.state;
 
   JsonArray operations = doc["supported_operations"].to<JsonArray>();
-  operations.add(3); // This is a PCB-station. Hence, add value 3 to "supported_operations"
+  for (const RosTypes::Operation op : supported_operations) {
+    operations.add(op);
+  }
 
   JsonArray signals = doc["signals"].to<JsonArray>();
 
-  // Updates all boolean signals in status_msg
-  for (int i=0; i<signal_count_bool; i++) {
-    JsonObject signal = signals.add().to<JsonObject>();
-    signal["name"] = signal_stored.bool_name[i];
-    signal["direction"] = signal_stored.bool_direction[i];
+  for (const RosTypes::SignalDescriptor &signal : station_status.signals) {
+    JsonObject signalObj = signals.add().to<JsonObject>();
+    signalObj["name"] = signal.name;
+    signalObj["direction"] = signal.direction;
 
-    signal["value"]["type"] = signal_stored.bool_type;
-    signal["value"]["bool_value"] = signal_stored.bool_value[i];
-  }
+    JsonObject valueObj = signalObj["value"].to<JsonObject>();
+    valueObj["type"] = signal.value.type;
 
-  // Updates all integer signals in status_msg
-  for (int i=0; i<signal_count_int; i++) {
-    JsonObject signal = signals.add().to<JsonObject>();
-    signal["name"] = signal_stored.int_name[i];
-    signal["direction"] = signal_stored.int_direction[i];
-
-    signal["value"]["type"] = signal_stored.int_type;
-
-    // Sprint int64_t value into char to send properly via wifi
-    char integer_value[22];
-    snprintf(integer_value, sizeof(integer_value), "%" PRId64 "n", signal_stored.int_value[i]);
-    signal["value"]["integer_value"] = integer_value;
-  }
-
-  // Updates all double signals in status_msg
-  for (int i=0; i<signal_count_double; i++) {
-    JsonObject signal = signals.add().to<JsonObject>();
-    signal["name"] = signal_stored.double_name[i];
-    signal["direction"] = signal_stored.double_direction[i];
-
-    signal["value"]["type"] = signal_stored.double_type;
-    signal["value"]["double_value"] = signal_stored.double_value[i];
-  }
-
-  // Updates all string signals in status_msg
-  for (int i=0; i<signal_count_string; i++) {
-    JsonObject signal = signals.add().to<JsonObject>();
-    signal["name"] = signal_stored.string_name[i];
-    signal["direction"] = signal_stored.string_direction[i];
-
-    signal["value"]["type"] = signal_stored.string_type;
-    signal["value"]["string_value"] = signal_stored.string_value[i];
-  }
-
-  // Updates all byte/uint8_t array signals in status_msg
-  if (signal_count_byte_array == 1) {
-    JsonObject signal = signals.add().to<JsonObject>();
-    signal["name"] = signal_stored.byte_array_name;
-    signal["direction"] = signal_stored.byte_array_direction;
-
-    signal["value"]["type"] = signal_stored.byte_array_type;
-    JsonArray byte_values = signal["value"].createNestedArray("byte_array_value");
-    for (const uint8_t value : signal_stored.byte_array_value) {
-      byte_values.add(value);
-    }
-  }
-
-  // Updates all bool array signals in status_msg
-  if (signal_count_bool_array == 1) {
-    JsonObject signal = signals.add().to<JsonObject>();
-    signal["name"] = signal_stored.bool_array_name;
-    signal["direction"] = signal_stored.bool_array_direction;
-
-    signal["value"]["type"] = signal_stored.bool_array_type;
-    JsonArray bool_values = signal["value"].createNestedArray("bool_array_value");
-    for (const bool value : signal_stored.bool_array_value) {
-      bool_values.add(value);
-    }
-  }
-
-  // Updates all int array signals in status_msg
-  if (signal_count_int_array == 1) {
-    JsonObject signal = signals.add().to<JsonObject>();
-    signal["name"] = signal_stored.int_array_name;
-    signal["direction"] = signal_stored.int_array_direction;
-
-    signal["value"]["type"] = signal_stored.int_array_type;
-    JsonArray int_values = signal["value"].createNestedArray("integer_array_value");
-    for (const int64_t value : signal_stored.int_array_value) {
-      // Sprint int64_t value into char to send properly via wifi
-      char integer_value[22];
-      snprintf(integer_value, sizeof(integer_value), "%" PRId64 "n", value);
-      int_values.add(integer_value);
-    }
-  }
-
-  // Updates all double array signals in status_msg
-  if (signal_count_double_array == 1) {
-    JsonObject signal = signals.add().to<JsonObject>();
-    signal["name"] = signal_stored.double_array_name;
-    signal["direction"] = signal_stored.double_array_direction;
-
-    signal["value"]["type"] = signal_stored.double_array_type;
-    JsonArray double_values = signal["value"].createNestedArray("double_array_value");
-    for (const double value : signal_stored.double_array_value) {
-      double_values.add(value);
-    }
-  }
-
-  // Updates all string array signals in status_msg
-  if (signal_count_string_array == 1) {
-    JsonObject signal = signals.add().to<JsonObject>();
-    signal["name"] = signal_stored.string_array_name;
-    signal["direction"] = signal_stored.string_array_direction;
-
-    signal["value"]["type"] = signal_stored.string_array_type;
-    JsonArray string_values = signal["value"].createNestedArray("string_array_value");
-    for (const String& value : signal_stored.string_array_value) {
-      string_values.add(value);
+    switch (signal.value.type) {
+      case RosTypes::BOOLEAN:
+        valueObj["bool_value"] = signal.value.bool_value;
+        break;
+      case RosTypes::INTEGER:
+        // ParameterValue.integer_value is int64; the rclnodejs bridge only accepts
+        // int64 as a BigInt string like "42n" and rejects plain JSON numbers.
+        valueObj["integer_value"] = String(signal.value.int_value) + "n";
+        break;
+      case RosTypes::FLOAT:
+        // ParameterValue names this field double_value; unknown keys are silently dropped.
+        valueObj["double_value"] = signal.value.float_value;
+        break;
+      case RosTypes::STRING:
+        valueObj["string_value"] = signal.value.string_value;
+        break;
+      default:
+        // Handle unknown type if necessary
+        break;
     }
   }
 }
@@ -369,8 +249,11 @@ static void constructStatusMsg(JsonDocument &doc, uint8_t state) {
 // Returns bool to specify if recived signal was properly received
 // This is static because it is only used by other static functions and to make 
 // naming variables not conflict with other variables
+
 static bool applySignalDescriptor(JsonObjectConst descriptor) {
 
+  Serial.println("Applying signal descriptor:");
+  
   // Extract the name, value (datatype unspecified), and actual type of value
   const String name = descriptor["name"].as<String>();
   JsonObjectConst value = descriptor["value"];  // value is a ParameterValue() on ROS2 side, hence keep it as Json
@@ -381,234 +264,61 @@ static bool applySignalDescriptor(JsonObjectConst descriptor) {
     return false;
   }
 
-  // apply booleans from received SignalDescriptor
-  if (type == signal_stored.bool_type) {
-    JsonVariantConst item = value["bool_value"];
-    if (!item.is<bool>()) {
-      Serial.printf("Signal '%s' requires a boolean value\n", name.c_str());
-      return false;
-    }
-
-    // For every existing boolean in SignalDescriptor, 
-    // check if input name matches and direction is not 0 
-    // (meaning ROS only takes this variable as input, and thus cannot overwrite the variable)
-    for (int i = 0; i < signal_count_bool; i++) {
-      if (signal_stored.bool_name[i] == name && 
-          signal_stored.bool_direction[i] != 0) {
-        signal_stored.bool_value[i] = item.as<bool>();
-        return true;
-      }
-    }
-  } 
-
-  // apply integers from received SignalDescriptor
-  else if (type == signal_stored.int_type) {
-    JsonVariantConst item = value["integer_value"];
-
-    // When dealing with a raw int64_t received from ROS2, it is received as an object (const char*),
-    // hence it must be converted into a "long long" aka. int64_t
-    char* end;
-    int64_t parsed = strtoll(item, &end, 10); // the "10" specifies that it is in base 10
-    errno = 0;
-
-    // Check for overflow with ERANGE and for wrong datatype with end
-    if (errno == ERANGE || item == end) {
-      Serial.printf("Signal '%s' requires an integer value\n", name.c_str());
-      return false;
-    }
-
-    for (int i = 0; i < signal_count_int; i++) {
-      if (signal_stored.int_name[i] == name &&
-          signal_stored.int_direction[i] != 0) {
-        signal_stored.int_value[i] = parsed;
-        return true;
-      }
-    }
-
-  // apply doubles from received SignalDescriptor
-  } else if (type == signal_stored.double_type) {
-    JsonVariantConst item = value["double_value"];
-    if (!item.is<double>()) {
-      Serial.printf("Signal '%s' requires a numeric value\n", name.c_str());
-      return false;
-    }
-    for (int i = 0; i < signal_count_double; i++) {
-      if (signal_stored.double_name[i] == name &&
-          signal_stored.double_direction[i] != 0) {
-        signal_stored.double_value[i] = item.as<double>();
-        return true;
-      }
-    }
-
-  // apply strings from received SignalDescriptor
-  } else if (type == signal_stored.string_type) {
-    JsonVariantConst item = value["string_value"];
-    if (!item.is<const char*>()) {
-      Serial.printf("Signal '%s' requires a string value\n", name.c_str());
-      return false;
-    }
-    for (int i = 0; i < signal_count_string; i++) {
-      if (signal_stored.string_name[i] == name && 
-          signal_stored.string_direction[i] != 0) {
-        signal_stored.string_value[i] = item.as<String>();
-        return true;
-      }
-    }
-  
-  // apply byte arrays from received SignalDescriptor
-  } else if (type == signal_stored.byte_array_type) {
-    JsonArrayConst items = value["byte_array_value"].as<JsonArrayConst>();
-    if (items.isNull()) {
-      Serial.printf("Signal '%s' requires a byte array\n", name.c_str());
-      return false;
-    }
-    if (signal_count_byte_array == 1) {
-      if (signal_stored.byte_array_name == name &&
-          signal_stored.byte_array_direction != 0) {
-        std::vector<uint8_t> updated;
-        updated.reserve(items.size()); // Allocates space for the size of items array
-
-        // Extract raw int64_t from const char*, which turns it out
-        // can be directly extracted as the desired datatype.
-        for (JsonVariantConst item : items) {
-          if (!item.is<uint8_t>()) {
-            Serial.printf("Signal '%s' byte values must be in [0, 255]\n", name.c_str());
-            return false;
-          }
-          updated.push_back(item.as<uint8_t>());
-        }
-        signal_stored.byte_array_value = updated;
-        return true;
-      }
-    }
-  
-  // apply boolean arrays from received SignalDescriptor
-  } else if (type == signal_stored.bool_array_type) {
-    JsonArrayConst items = value["bool_array_value"].as<JsonArrayConst>();
-    if (items.isNull()) {
-      Serial.printf("Signal '%s' requires a boolean array\n", name.c_str());
-      return false;
-    }
-    if (signal_count_bool_array == 1) {
-      if (signal_stored.bool_array_name == name && 
-          signal_stored.bool_array_direction != 0) {
-        std::vector<bool> updated;
-        updated.reserve(items.size()); // Allocates space for the size of items array
-
-        // Extract raw int64_t from const char*, which turns it out
-        // can be directly extracted as the desired datatype.
-        for (JsonVariantConst item : items) {
-          if (!item.is<bool>()) {
-            Serial.printf("Signal '%s' requires only boolean array values\n", name.c_str());
-            return false;
-          }
-          updated.push_back(item.as<bool>());
-        }
-        signal_stored.bool_array_value = updated;
-        return true;
-      }
-    }
-  
-  // apply integer arrays from received SignalDescriptor
-  } else if (type == signal_stored.int_array_type) {
-    JsonArrayConst items = value["integer_array_value"].as<JsonArrayConst>();
-    if (items.isNull()) {
-      Serial.printf("Signal '%s' requires an integer array\n", name.c_str());
-      return false;
-    }
-    if (signal_count_int_array == 1) {
-      if (signal_stored.int_array_name == name &&
-          signal_stored.int_array_direction != 0) {
-        std::vector<int64_t> updated;
-        updated.reserve(items.size()); // Allocates space for the size of items array
-
-        // Extract raw int64_t from const char*, which turns it out
-        // can be directly extracted as the desired datatype.
-        for (JsonVariantConst item : items) {
-          int64_t parsed;
-          if (item.is<int64_t>()) {
-            parsed = item.as<int64_t>();
-          }
-          else {
-            Serial.printf("Signal '%s' requires only integer array values\n", name.c_str());
-            return false;
-          }
-
-          updated.push_back(parsed);
-        }
-        signal_stored.int_array_value = updated;
-        return true;
-      }
-    }
-  
-  // apply double arrays from received SignalDescriptor
-  } else if (type == signal_stored.double_array_type) {
-    JsonArrayConst items = value["double_array_value"].as<JsonArrayConst>();
-    if (items.isNull()) {
-      Serial.printf("Signal '%s' requires a numeric array\n", name.c_str());
-      return false;
-    }
-    if (signal_count_double_array == 1) {
-      if (signal_stored.double_array_name == name && 
-          signal_stored.double_array_direction != 0) {
-        std::vector<double> updated;
-        updated.reserve(items.size()); // Allocates space for the size of items array
-
-        // Extract raw int64_t from const char*, which turns it out
-        // can be directly extracted as the desired datatype.
-        for (JsonVariantConst item : items) {
-          if (!item.is<double>()) {
-            Serial.printf("Signal '%s' requires only numeric array values\n", name.c_str());
-            return false;
-          }
-          updated.push_back(item.as<double>());
-        }
-        signal_stored.double_array_value = updated;
-        return true;
-      }
-    }
-  
-  // apply string arrays from received SignalDescriptor
-  } else if (type == signal_stored.string_array_type) {
-    JsonArrayConst items = value["string_array_value"].as<JsonArrayConst>();
-    if (items.isNull()) {
-      Serial.printf("Signal '%s' requires a string array\n", name.c_str());
-      return false;
-    }
-    if (signal_count_string_array == 1) {
-      if (signal_stored.string_array_name == name &&
-          signal_stored.string_array_direction != 0) {
-        std::vector<String> updated;
-        updated.reserve(items.size()); // Allocates space for the size of items array
-
-        // Extract raw int64_t from const char*, which turns it out
-        // can be directly extracted as the desired datatype.
-        for (JsonVariantConst item : items) {
-          if (!item.is<const char*>()) {
-            Serial.printf("Signal '%s' requires only string array values\n", name.c_str());
-            return false;
-          }
-          updated.push_back(item.as<String>());
-        }
-        signal_stored.string_array_value = std::move(updated); // Moves each string element elementwise
-        return true;
-      }
-    }
-  } 
-  
-  // Parameter type spans from 1-9. Any other SignalDescriptor types used will not be registered
-  else {
-    Serial.printf("Signal '%s' has unsupported parameter type %u\n", name.c_str(), type);
+  if (type == 0) {
+    Serial.printf("Signal '%s' has an invalid type\n", name.c_str());
     return false;
   }
 
-  // At this point, if no names match any of the SignalDescriptor types, render SignalDescriptor unread
-  Serial.printf(
-    "No writable ESP signal named '%s' has parameter type %u\n",
-    name.c_str(),
-    type
-  );
-  return false;
+  PinMaps::PinMapElement* pin = nullptr;
+  for (auto& p : pin_map) {
+    if (p.name == name) {
+      pin = &p;
+      break;
+    }
+  }
+
+  if (!pin) {
+    Serial.printf("Signal '%s' does not correspond to any known pin\n", name.c_str());
+    return false;
+  }
+
+  if(pin->direction == PinMaps::READ) {
+    Serial.printf("Signal '%s' is read-only and cannot be set\n", name.c_str());
+    return false;
+  }
+
+  switch (pin->type) {
+    case PinMaps::ON_OFF:
+      if (type != RosTypes::BOOLEAN) {
+        Serial.printf("Signal '%s' expects a boolean value\n", name.c_str());
+        return false;
+      }
+      digitalWrite(pin->pin, value["bool_value"] | false ? HIGH : LOW);  
+      
+      break;
+
+    case PinMaps::SERVO:
+      if (type != RosTypes::INTEGER) {
+        Serial.printf("Signal '%s' expects an integer value\n", name.c_str());
+        return false;
+      }
+      // The bridge sends int64 as a BigInt string ("90n"); strtoll stops at the 'n'.
+      // Plain numbers are still accepted. Defaults to 0 degrees if not specified.
+      Serial.printf("Setting servo '%s' to %s degrees\n", name.c_str(), value["integer_value"].as<const char*>());  
+      servoWrite(pin->pin, value["integer_value"].is<const char*>()
+                             ? (int)strtoll(value["integer_value"].as<const char*>(), nullptr, 10)
+                             : (int)(value["integer_value"] | 0));
+      break;
+
+    case PinMaps::DIST_SENSOR:
+      Serial.printf("Signal '%s' is read-only and cannot be set\n", name.c_str());
+      return false;
+
+    default:
+      Serial.printf("Signal '%s' has an unknown pin type\n", name.c_str());
+      return false;
+  }
+  return true;
 }
 
 // This function reads all SignalDescriptors provided by ROS2 one at a time
@@ -631,6 +341,7 @@ static void handleFrame(const uint8_t* data, size_t len) {
   static JsonDocument doc;
   doc.clear();
 
+  Serial.printf("Received frame: %.*s\n", (int)len, (char*)data);
   // This function puts all the data inside the JsonDocument doc.
   // And if it fails to do so, return
   if (deserializeJson(doc, data, len)) {
@@ -641,6 +352,8 @@ static void handleFrame(const uint8_t* data, size_t len) {
     JsonVariantConst payload_received = doc["payload"];
     static JsonDocument command_payload;
     JsonArrayConst signals = payload_received["signals"].as<JsonArrayConst>();
+
+    Serial.printf("Received command with %u signals\n", signals.size());
     if (signals.isNull() && payload_received["data"].is<const char*>()) {
       command_payload.clear();
       DeserializationError err = deserializeJson(
@@ -663,112 +376,6 @@ static void handleFrame(const uint8_t* data, size_t len) {
     if (!applied) {
       Serial.println("Command contained one or more signals that were not applied");
     }
-
-    constructStatusMsg(status_msg, signal_stored.int_value[SIGNAL_STATION_STATE]);
-    
-    // Publish status message every PUB_PERIOD_US microseconds. This is done for stability
-      //if (wsReady && (int32_t)(micros() - nextPubUs) >= 0) {
-        
-    pubSeq++;
-        
-    static JsonDocument publish_msg;
-    publish_msg.clear();
-    publish_msg["id"] = pubSeq;
-    publish_msg["kind"] = "publish"; 
-    publish_msg[WS_PATH.substring(1)] = // The bridge expects the capability name without the leading slash.
-      "/station_esp/a401326602484881b0a2dae3b7a99bff/receive_from_esp";
-    publish_msg["payload"] = status_msg;
-
-    static String text;
-    text.clear();
-    text.reserve(measureJson(publish_msg));
-    serializeJson(publish_msg, text);
-    ws.sendTXT(text); // auto res = ws.sendTXT(text);
-    //}
-
-    Serial.print("Current signal values -> ");
-
-    // Booleans
-    for (int i = 0; i < signal_count_bool; i++) {
-      Serial.print(signal_stored.bool_name[i]);
-      Serial.printf(": %s, ", signal_stored.bool_value[i] ? "true" : "false");
-    }
-
-    // Integers
-    for (int i = 0; i < signal_count_int; i++) {
-      Serial.print(signal_stored.int_name[i]);
-      Serial.printf(": %" PRId64 ", ", signal_stored.int_value[i]);
-    }
-
-    // doubles
-    for (int i = 0; i < signal_count_double; i++) {
-      Serial.print(signal_stored.double_name[i]);
-      Serial.printf(": %.17g, ", signal_stored.double_value[i]);
-    }
-
-    // Strings
-    for (int i = 0; i < signal_count_string; i++) {
-      Serial.print(signal_stored.string_name[i]);
-      Serial.printf(": %s, ", signal_stored.string_value[i]);
-    }
-
-    // Byte arrays
-    if (signal_count_byte_array == 1) {
-      Serial.print(signal_stored.byte_array_name);
-      Serial.print(": (");
-
-      for (int j = 0; j < signal_stored.byte_array_value.size(); j++) {
-          Serial.printf("%i, ", signal_stored.byte_array_value[j]);
-      }
-      Serial.print("), ");
-    }
-
-    // Bool arrays
-    if (signal_count_bool_array == 1) {
-      Serial.print(signal_stored.bool_array_name);
-      Serial.print(": (");
-
-      for (int j = 0; j < signal_stored.bool_array_value.size(); j++) {
-          Serial.printf("%s, ", signal_stored.bool_array_value[j] ? "true" : "false");
-      }
-      Serial.print("), ");
-    }
-
-    // Int arrays
-    if (signal_count_int_array == 1) {
-      Serial.print(signal_stored.int_array_name);
-      Serial.print(": (");
-
-      for (int j = 0; j < signal_stored.int_array_value.size(); j++) {
-          Serial.printf("%" PRId64 ", ", signal_stored.int_array_value[j]);
-      }
-      Serial.print("), ");
-    }
-
-    // double arrays
-    if (signal_count_double_array == 1) {
-      Serial.print(signal_stored.double_array_name);
-      Serial.print(": (");
-
-      for (int j = 0; j < signal_stored.double_array_value.size(); j++) {
-          Serial.printf("%f, ", signal_stored.double_array_value[j]);
-      }
-      Serial.print("), ");
-    }
-
-    // String arrays
-    if (signal_count_string_array) {
-      Serial.print(signal_stored.string_array_name);
-      Serial.print(": (");
-
-      for (int j = 0; j < signal_stored.string_array_value.size(); j++) {
-          Serial.printf("%s, ", signal_stored.string_array_value[j].c_str());
-      }
-      Serial.print("), ");
-    }
-
-    Serial.println();
-
   }
 }
 
@@ -777,7 +384,7 @@ static void onWsEvent(WStype_t type, uint8_t* payload, size_t len) {
   switch (type) {
     case WStype_CONNECTED: {
       Serial.println("Station state set to IDLE; ws connected");
-      signal_stored.int_value[SIGNAL_STATION_STATE] = STATION_IDLE;
+      station_status.state = RosTypes::IDLE;
 
       // This ensures the publisher stays connected by subscribing to the command
       // channel for this station.
@@ -786,7 +393,7 @@ static void onWsEvent(WStype_t type, uint8_t* payload, size_t len) {
       subscription["kind"] = "subscribe";
       
       // substring simply removes the slash (/) from the existing string
-      subscription[WS_PATH.substring(1)] = "/station_esp/a401326602484881b0a2dae3b7a99bff/send_to_esp";
+      subscription[WS_PATH.substring(1)] = std::format("/station_esp/{}/cmd", STATION_ID).c_str();
 
       String text;
       serializeJson(subscription, text);
@@ -795,14 +402,14 @@ static void onWsEvent(WStype_t type, uint8_t* payload, size_t len) {
     }
     case WStype_DISCONNECTED:
       Serial.println("Station state set to OFFLINE; ws disconnected");
-      signal_stored.int_value[SIGNAL_STATION_STATE] = STATION_OFFLINE;
+      station_status.state = RosTypes::WAITING_FOR_ROS;
       break;
     case WStype_TEXT:
       handleFrame(payload, len);
       break;
     case WStype_ERROR:
       Serial.println("Station state set to FAULT; WebSocket error!");
-      signal_stored.int_value[SIGNAL_STATION_STATE] = STATION_FAULT;
+      station_status.state = RosTypes::FAULT;
       if (payload && len > 0) {
         Serial.printf("Error: %.*s\n", (int)len, (char*)payload);
       }
@@ -839,26 +446,60 @@ void connect_to_wifi() {
   Serial.print("WebSocket server: ");
   Serial.println(SERVER);
 
-  signal_stored.int_value[SIGNAL_STATION_STATE] = STATION_OFFLINE;
+  station_status.state = RosTypes::WAITING_FOR_ROS;
 
-  // Begin and configure websocket
-  ws.begin(SERVER, WS_PORT, WS_PATH.c_str());
-  ws.onEvent(onWsEvent);                      // this event handler gets prompted using ws.loop()
-  ws.setReconnectInterval(1000);              // Set in ms how long to wait before sending connection msg again
+}
+void connect_to_ros() {
+  static bool started = false;
+  if (!started) {
+    ws.begin(SERVER, WS_PORT, WS_PATH);
+    ws.onEvent(onWsEvent);
+    ws.setReconnectInterval(5000);
+    ws.enableHeartbeat(15000, 3000, 2);
+    started = true;
+  }
+  ws.loop();   // drives the connect and fires WStype_CONNECTED -> IDLE
+}
 
-  // Maintains connection with server, 
-  // sends ping every 15s, expects pong within 3s, 
-  // disconnects after 2 missed pongs
-  ws.enableHeartbeat(15000, 3000, 2);
+void publish_status() {
+
+  static uint32_t last_publish_time = 0;
+  
+  if (millis() - last_publish_time < STATUS_PUBLISH_INTERVAL_MS) {
+    return; // Only publish every 1 second
+  }
+  last_publish_time = millis();
+
+  JsonDocument status_msg;
+
+  constructStatusMsg(status_msg);
+
+  pubSeq++;
+      
+  static JsonDocument publish_msg;
+  publish_msg.clear();
+  publish_msg["id"] = pubSeq;
+  publish_msg["kind"] = "publish"; 
+  publish_msg[WS_PATH.substring(1)] = // The bridge expects the capability name without the leading slash.
+    std::format("/station_esp/{}/status", STATION_ID).c_str();
+  publish_msg["payload"] = status_msg;
+
+  static String text;
+  text.clear();
+  text.reserve(measureJson(publish_msg));
+  serializeJson(publish_msg, text);
+  ws.sendTXT(text); // auto res = ws.sendTXT(text);
+  //}
+
 }
 
 void setup() {
   Serial.begin(115200);
 
-  PCB_station_init();
+  initialize_pin_map();
+  setup_status_messages();
 
-  // Initialize the NeoPixel strip
-  strip.begin();
+  status_led.begin();
 }
 
 // Keep the station state machine active, publishes status at a fixed interval when the 
@@ -866,33 +507,28 @@ void setup() {
 // as a background action.
 void loop() {
 
-  switch (signal_stored.int_value[SIGNAL_STATION_STATE]) {
-    // In this state, the ESP is not connected to the WiFi
-    case STATION_DISCONNECTED_FROM_WIFI:
+  switch (station_status.state) {
+    case RosTypes::OFFLINE:
       connect_to_wifi();
       break;
-
-    // In this state, the ESP is connected to the WiFi, but cannot find the server
-    case STATION_OFFLINE:
-
-    // In this state, the ESP is connected to the WiFi and is able to find the server
-    case STATION_IDLE:
-
-    // In this state, the station is set to dispense a PCB
-    case STATION_BUSY:
-
-    // In this state, the station is getting reconfigured
-    case STATION_MAINTENANCE:
-    
-    // In this state, the station wifi connection is suffering from an error. Try to publish said error
-    case STATION_FAULT:
-      ws.loop();          // Send and receive using wifi
-      loop_dispensing();  // Allow dispensing to occur
-      signal_stored.double_value[SIGNAL_DISTANCE_1] = read_ultrasonic_sensor(trigPin, echoPin);
-
+    case RosTypes::WAITING_FOR_ROS:
+      connect_to_ros();
+      ws.loop();
+      break;
+    case RosTypes::BUSY:
+      ws.loop();
+      publish_status(); // Publish status every 100 ms
+      break;
+    case RosTypes::IDLE:
+      ws.loop();
+      perform_reads(); // Read all signals from the ESP and update signal_stored accordingly
+      publish_status(); // Publish status every 100 ms
+      break;
+    case RosTypes::MAINTENANCE:
+      break;
   }
 
-  ledOn(signal_stored.int_value[SIGNAL_STATION_STATE]); // Update LED state of ESP regularly for visual feedback
+  ledOn(station_status.state); // Update LED state of ESP regularly for visual feedback
 
-  //delay(1);
+  // Delay for 1 millisecond
 }

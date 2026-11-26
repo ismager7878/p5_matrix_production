@@ -3,12 +3,12 @@
   "http": { "port": 9001, "sse": true, "cors": true },
   "expose": {
     "publish": { 
-      "/station_esp/a401326602484881b0a2dae3b7a99bff/receive_from_esp": "flextrix_msgs/msg/StationStatus"
+      "/station_esp/a401326602484881b0a2dae3b7a99bff/status": "flextrix_msgs/msg/StationStatus"
     },
     "subscribe": { 
-      "/station_esp/a401326602484881b0a2dae3b7a99bff/send_to_esp": "flextrix_msgs/msg/SignalDescriptorArray",
-      "/station_esp/a401326602484881b0a2dae3b7a99bff/pmc_status": "flextrix_msgs/msg/PmcStatus",
-      "/station_esp/a401326602484881b0a2dae3b7a99bff/xbot_status": "flextrix_msgs/msg/XbotStatusArray"
+      "/station_esp/a401326602484881b0a2dae3b7a99bff/cmd": "flextrix_msgs/msg/SignalDescriptorArray",
+      "/pmc_status": "flextrix_msgs/msg/PmcStatus",
+      "/xbot_status": "flextrix_msgs/msg/XbotStatusArray"
     }
   }
 }
