@@ -1,0 +1,24 @@
+Order order
+int8 operation_index
+
+---
+
+int8 SUCCESS = 0
+int8 FAILURE = -1
+
+bool success
+int8 code
+string message
+
+---
+int8 QUEUED = 0
+int8 PLANNING = 1
+int8 EXECUTING = 2
+
+
+int8 status
+int8 est_time
+
+string[] queue
+string[] processing
+string[] finished

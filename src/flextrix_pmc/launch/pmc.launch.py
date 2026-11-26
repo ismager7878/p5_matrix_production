@@ -52,10 +52,16 @@ def generate_launch_description():
         parameters=[{'pmc_ip': ip}]
     )
     
-    
+    planner_node = Node(
+        package='flextrix_pmc',
+        executable='planner',
+        name='planner',
+        output='screen',
+    )
     
     ld.add_action(urdf_generator_process)
     ld.add_action(urdf_launch)
     ld.add_action(pmc_node)
+    ld.add_action(planner_node)
     
     return ld

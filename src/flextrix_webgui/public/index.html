@@ -12,17 +12,49 @@
       <h1>Flextrix table</h1>
       <p class="tablebar-sub" id="table-meta">Waiting for data&hellip;</p>
     </div>
-    <div class="tablebar-status" id="table-status">
-      <span class="dot" id="table-dot"></span>
-      <span id="table-status-label">No signal</span>
+    <div class="tablebar-actions">
+      <button type="button" class="btn primary" id="new-order-btn">New order</button>
+      <div class="tablebar-status" id="table-status">
+        <span class="dot" id="table-dot"></span>
+        <span id="table-status-label">No signal</span>
+      </div>
     </div>
   </header>
 
   <main>
+    <h2 class="section-title">Orders</h2>
+    <section class="orders" id="orders">
+      <p class="empty" id="orders-empty">No orders submitted yet.</p>
+    </section>
+
+    <h2 class="section-title">Xbots</h2>
     <section class="fleet" id="fleet">
       <p class="empty" id="fleet-empty">No xbots detected yet.</p>
     </section>
   </main>
+
+  <dialog class="order-dialog" id="order-dialog">
+    <form method="dialog" id="order-form">
+      <header class="order-head">
+        <h2>New phone order</h2>
+        <label class="order-nr">
+          Order #
+          <input type="number" id="order-nr" min="0" max="127" required />
+        </label>
+      </header>
+
+      <div class="order-phones" id="order-phones"></div>
+
+      <button type="button" class="btn" id="add-phone-btn">+ Add configuration</button>
+
+      <footer class="order-foot">
+        <span class="order-total" id="order-total"></span>
+        <span class="order-msg" id="order-msg"></span>
+        <button type="button" class="btn" id="order-cancel-btn">Cancel</button>
+        <button type="submit" class="btn primary" id="order-submit-btn">Submit order</button>
+      </footer>
+    </form>
+  </dialog>
 
   <script type="module" src="app.js"></script>
 </body>

@@ -9,6 +9,9 @@
       "/station_esp/a401326602484881b0a2dae3b7a99bff/cmd": "flextrix_msgs/msg/SignalDescriptorArray",
       "/pmc_status": "flextrix_msgs/msg/PmcStatus",
       "/xbot_status": "flextrix_msgs/msg/XbotStatusArray"
+    },
+    "action": {
+      "/new_order": "flextrix_msgs/action/NewOrder"
     }
   }
 }

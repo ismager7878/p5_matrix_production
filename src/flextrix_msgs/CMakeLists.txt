@@ -19,24 +19,25 @@ set(msg_files
   "msg/PmcStatus.msg"
   "msg/XbotStatus.msg"
   "msg/XbotStatusArray.msg"
+  "msg/Station.msg"
+  "msg/Order.msg"
+  "msg/Phone.msg"
   "msg/StationStatus.msg"
   "msg/SignalDescriptor.msg"
   "msg/SignalDescriptorArray.msg"
 )
 
-set(srv_files
-  "srv/SendSignalDescriptor.srv"
-  "srv/SendSignalDescriptors.srv"
-)
-
 set(action_files
-  "msg/StationProcess.action"
+  "action/ActivateStation.action"
+  "action/NewOrder.action"
+  "action/StationProcess.action"
 )
 
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   ${msg_files}
   ${srv_files}
+  ${action_files}
   DEPENDENCIES std_msgs geometry_msgs rcl_interfaces unique_identifier_msgs action_msgs
 )
 

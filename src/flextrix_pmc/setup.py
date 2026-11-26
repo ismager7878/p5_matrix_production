@@ -30,6 +30,7 @@ setup(
     entry_points={
         'console_scripts': [
                 'pmc_node = flextrix_pmc.pmc_node:main',
+                'planner = flextrix_pmc.planner:main',
         ],
     },
 )

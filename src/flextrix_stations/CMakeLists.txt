@@ -10,6 +10,7 @@ find_package(ament_cmake_python REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclpy REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(flextrix_msgs REQUIRED)
 
 #ament_target_dependencies(cpp_node rclcpp std_msgs)
 
@@ -20,6 +21,13 @@ install(
     ${PROJECT_NAME}/laser_station.py
     ${PROJECT_NAME}/station_manager_node.py
   DESTINATION lib/${PROJECT_NAME}
+)
+
+install(
+  PROGRAMS
+    ${PROJECT_NAME}/test_station.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME test_station
 )
 
 install(

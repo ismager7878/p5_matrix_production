@@ -68,10 +68,6 @@ ENV PYTHONPATH=/opt/ros/jazzy/lib/python3.12/site-packages
 ENV PATH=/opt/ros/jazzy/bin:$PATH
 
 
-# Install python packages
-RUN pip3 install --break-system-packages \
-  fastapi 
-
 # ROS packages for KUKA robot
 RUN apt-get update && apt-get install -y \
   ros-jazzy-backward-ros\
@@ -81,6 +77,9 @@ RUN apt-get update && apt-get install -y \
   ros-jazzy-moveit\
   ros-jazzy-pymoveit2
    
+# Install python packages
+RUN pip3 install --break-system-packages \
+  fastapi 
 
 
 RUN curl 'https://docs.planarmotor.com/__attachments/a_5c1f0de298dead946b17fa2a02944adde6c35638bec1b666ee1b2e5097113c99/pmclib-117.15.01-py3.zip?cb=62e2837c13837f91e7a42b6cb1044ded' -o pmclib.zip \
@@ -92,11 +91,14 @@ RUN curl 'https://docs.planarmotor.com/__attachments/a_5c1f0de298dead946b17fa2a0
   && cd .. \
   && rm -rf pmclib
 
+
 # Install rclnodejs
 WORKDIR /home/ws
 
-COPY package.json package-lock.json /home/ws/
-RUN npm ci
+# rclnodejs' postinstall generates messages from AMENT_PREFIX_PATH, so ROS
+# must be sourced in the same RUN (env doesn't persist between RUN steps)
+RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && npm install RobotWebTools/rclnodejs#develop"
+
 RUN chmod -R 777 /home/ws/node_modules
 RUN chmod -R 777 /home/ws/package.json
 RUN chmod -R 777 /home/ws/package-lock.json
@@ -109,6 +111,12 @@ RUN chmod -R 777 /home/ws/package-lock.json
 RUN mkdir -p /home/ws && chown -R $USERNAME:$USERNAME /home/ws
 
 COPY src/ /home/ws/src
+
+USER $USERNAME
+
+RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && rosdep update && rosdep install --from-paths /home/ws/src --ignore-src -y -r"
+
+USER root
 
 FROM base AS dev
 
@@ -124,7 +132,6 @@ WORKDIR /home/ws
 RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && colcon build" || true
 
 ENTRYPOINT ["/entrypoint.sh"]
-
 
 FROM base AS prod
 
