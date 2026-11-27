@@ -16,9 +16,9 @@
 //------------------ STATION CONFIGURATION -------------
 
 const char* STATION_ID = "a401326602484881b0a2dae3b7a99bff"; // ORIGNAL UUID: "a4013266-0248-4881-b0a2-dae3b7a99bff";
-const char* SSID = "Andreas' droid"; // "TP-Link_21A1"; // 
-const char* PASS = "kageergodt"; // "75237547";
-const char* SERVER = "192.168.9.202"; // "192.168.1.102"; 
+const char* SSID = "TP-Link_285E"; // "TP-Link_21A1"; // 
+const char* PASS = "gruppe543"; // "75237547";
+const char* SERVER = "192.168.0.106"; // "192.168.1.102"; 
 const String WS_PATH = "/capability"; // The path of the websocket where messages are transmitted and received
 const uint16_t WS_PORT = 9000; // Currently assigned as http port to transmit websocket data
 
@@ -31,8 +31,9 @@ const std::vector<RosTypes::Operation> supported_operations = {
 // PinMapElement: {name, pin, direction, type}
 // Supported pin types: SERVO, DIST_SENSOR, ON_OFF
 std::vector<PinMaps::PinMapElement> pin_map = {
-  {"servo_A", 7, PinMaps::WRITE, PinMaps::SERVO},
-  {"dist_sensor", {6, 5}, PinMaps::READ, PinMaps::DIST_SENSOR},
+  {"servo_A", 16, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_B", 17, PinMaps::WRITE, PinMaps::SERVO}
+  //{"dist_sensor", {6, 5}, PinMaps::READ, PinMaps::DIST_SENSOR},
 };
 
 // ------------- ANYTHING BELOW THIS LINE IS NOT STATION SPECIFIC AND CAN BE USED FOR ALL STATIONS. ---------------------
