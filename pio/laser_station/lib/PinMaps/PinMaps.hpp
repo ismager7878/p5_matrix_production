@@ -3,8 +3,8 @@
 namespace PinMaps {
   // Pin direction constants
   enum PinDirection {
-    READ = 0,
-    WRITE = 1,
+    WRITE = 0,
+    READ = 1,
     READ_WRITE = 2,
   };
 
