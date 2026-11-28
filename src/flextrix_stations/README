@@ -1,0 +1,26 @@
+## PCB-station
+
+When flextrix_restapi and its restapi.launch.py is running...
+
+... and flextrix_stations and its pcb_station.launch.py is running...
+
+... do:
+
+
+```bash
+ros2 action send_goal /station/pcb/cmd \
+  flextrix_msgs/action/ActivateStation \
+  "{activate: true, parameters: '{\"dispensing_side\": \"A\", \"integer_value\": 90}'}" \
+  --feedback
+```
+
+followed by:
+
+```bash
+ros2 action send_goal /station/pcb/cmd \
+  flextrix_msgs/action/ActivateStation \
+  "{activate: true, parameters: '{\"dispensing_side\": \"B\", \"integer_value\": 90}'}" \
+  --feedback
+```
+
+do the two above commands back and forth. Use integer_value to calibrate the pcb station.

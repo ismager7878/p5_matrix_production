@@ -23,11 +23,26 @@ install(
   DESTINATION lib/${PROJECT_NAME}
 )
 
+
 install(
   PROGRAMS
     ${PROJECT_NAME}/test_station.py
   DESTINATION lib/${PROJECT_NAME}
   RENAME test_station
+)
+
+install(
+  PROGRAMS
+    ${PROJECT_NAME}/pcb_station_dispense_B.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME pcb_station_dispense_B
+)
+
+install(
+  PROGRAMS
+    ${PROJECT_NAME}/pcb_station.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME pcb_station
 )
 
 install(
