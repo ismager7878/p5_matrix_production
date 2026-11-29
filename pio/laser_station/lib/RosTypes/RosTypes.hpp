@@ -14,13 +14,23 @@ namespace RosTypes {
     };
     // Suported operations constants
     enum Operation {
-        MOUNT_BACK = 0,
-        LASER = 1,
+        DRILL_HOLE = 1,
         INSPECTION = 2,
         MOUNT_PCB = 3,
         MOUNT_FUSE = 4,
-        MOUNT_FRONT = 5,
-        UNLOAD_PHONE = 6
+        UNLOAD_PHONE = 6,
+        MOUNT_BACK_BLACK = 10,
+        MOUNT_BACK_WHITE = 11,
+        MOUNT_BACK_BLUE = 12,
+        MOUNT_BACK_RED = 13,
+        MOUNT_BACK_GREEN = 14,
+        MOUNT_BACK_YELLOW = 15,
+        MOUNT_FRONT_BLACK = 20,
+        MOUNT_FRONT_WHITE = 21,
+        MOUNT_FRONT_BLUE = 22,
+        MOUNT_FRONT_RED = 23,
+        MOUNT_FRONT_GREEN = 24,
+        MOUNT_FRONT_YELLOW = 25
     };
 
         struct Parameter{
@@ -44,7 +54,15 @@ namespace RosTypes {
         String station_identifier;
         Status state;
         std::vector<Operation> supported_operations;
+        String controller_name;
+
         std::vector<SignalDescriptor> signals;
+
+        String postion;
+        int16_t rotation;
+
+        std::vector<uint8_t> capacity_keys;
+        std::vector<uint32_t> capacity_values;
 
         StatusMsg(String id, Status s, std::vector<Operation> ops, std::vector<SignalDescriptor> sigs)
             : station_identifier(id), state(s), supported_operations(ops), signals(sigs) {}

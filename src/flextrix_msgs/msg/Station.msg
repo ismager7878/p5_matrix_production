@@ -5,7 +5,7 @@ uint8 MAINTENANCE=3
 uint8 FAULT=4
 
 # Process types, used in supported_operations and capacity_keys
-uint8 LASER = 1
+uint8 DRILL_HOLE = 1
 uint8 INSPECTION = 2
 uint8 MOUNT_PCB = 3
 uint8 MOUNT_FUSE = 4
@@ -35,10 +35,9 @@ int16 rotation
 
 string operation_margins #Margin values for how much space is needed for the stations sequence of local operations(If it has any), and can either be symetric or defined for each side: Ex. "x_marign,y_margin" or "margin_top, margin_right, margin_bottom, margin_left".
 
-# Remaining stock per process type: capacity_values[i] belongs to capacity_keys[i].
-# -1 means unlimited, a process type without an entry is unlimited too
-int8[] capacity_keys
-int8[] capacity_values
+# Remaining stock per process type: capacity_values[i] belongs to capacity_keys[i]. For unlimited capacity leave empty.      
+uint8[] capacity_keys
+uint32[] capacity_values
 
 uint8[<=32] supported_operations
 

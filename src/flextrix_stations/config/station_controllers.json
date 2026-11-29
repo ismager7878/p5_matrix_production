@@ -1,0 +1,15 @@
+{
+    "controllers": [
+        {
+            "name": "LaserStationController",
+            "excutable_name": "laser_station_controller",
+            "namespace": "laser_station",
+            "operation_margins": "48,28,48,28",
+            "cycle_time": 3.0,
+            "required_signals": [
+                "laser"
+            ]
+        }
+        
+    ]
+}

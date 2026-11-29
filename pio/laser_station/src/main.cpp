@@ -15,24 +15,33 @@
 
 //------------------ STATION CONFIGURATION -------------
 
-const char* STATION_ID = "a401326602484881b0a2dae3b7a99bff"; // ORIGNAL UUID: "a4013266-0248-4881-b0a2-dae3b7a99bff";
-const char* SSID = "TP-Link_285E"; // "TP-Link_21A1"; // 
-const char* PASS = "gruppe543"; // "75237547";
-const char* SERVER = "192.168.0.106"; // "192.168.1.102"; 
+const char* STATION_ID = "a0d09e1379734fd6a2ec5d9eb5d99afb"; // ORIGNAL UUID: "a4013266-0248-4881-b0a2-dae3b7a99bff";
+const char* SSID = "babahuan"; // "TP-Link_21A1"; // 
+const char* PASS = "Dovnepanda2024"; // "75237547";
+const char* SERVER = "192.168.50.113"; // "192.168.1.102"; 
 const String WS_PATH = "/capability"; // The path of the websocket where messages are transmitted and received
 const uint16_t WS_PORT = 9000; // Currently assigned as http port to transmit websocket data
 
 const uint32_t STATUS_PUBLISH_INTERVAL_MS = 500; // Publish status every 500 ms
 
 const std::vector<RosTypes::Operation> supported_operations = {
-  RosTypes::MOUNT_PCB
+  RosTypes::DRILL_HOLE
 };
+
+const String CONTROLLER_NAME = "LaserStationController";
+
+const int16_t STATION_ROTATION = 0; // Range is between -180 and 180 degrees, where 0 is the default orientation of the station
+const String STATION_POSITION = "1,1"; // The position of the flyway which the operation is performed. 0,0 is the bottom left flyway
+
+// NOTE: For infite capacity, leave the corresponding entry in MAX_CAPACITY_KEYS empty. The controller will treat it as unlimited capacity for that operation.
+const std::vector<uint8_t> MAX_CAPACITY_KEYS = {}; // Identifiers for the CAPACITY_VALUES array
+const std::vector<uint32_t> MAX_CAPACITY_VALUES = {}; // Corresponding values to the operations in CAPACITY_KEYS, indicating the capacity for each operation
+
 
 // PinMapElement: {name, pin, direction, type}
 // Supported pin types: SERVO, DIST_SENSOR, ON_OFF
 std::vector<PinMaps::PinMapElement> pin_map = {
-  {"servo_A", 16, PinMaps::WRITE, PinMaps::SERVO},
-  {"servo_B", 17, PinMaps::WRITE, PinMaps::SERVO}
+  {"laser", 6, PinMaps::WRITE, PinMaps::ON_OFF}
   //{"dist_sensor", {6, 5}, PinMaps::READ, PinMaps::DIST_SENSOR},
 };
 
@@ -91,7 +100,15 @@ void setup_status_messages(){
   station_status.station_identifier = STATION_ID;
   station_status.state = RosTypes::OFFLINE;
   station_status.supported_operations = supported_operations;
-  station_status.signals = {};
+  
+  station_status.capacity_keys = MAX_CAPACITY_KEYS;
+  station_status.capacity_values = MAX_CAPACITY_VALUES;
+  station_status.postion = STATION_POSITION;
+  station_status.rotation = STATION_ROTATION;
+
+  station_status.controller_name = CONTROLLER_NAME;
+
+  std::vector<RosTypes::SignalDescriptor> signals;
 
   for (const auto& pin : pin_map) {
     RosTypes::SignalDescriptor signal;
@@ -109,8 +126,10 @@ void setup_status_messages(){
       signal.value.float_value = 0.0; // Default to 0.0 cm
     }
 
-    station_status.signals.push_back(signal);
+    signals.push_back(signal);
   }
+
+  station_status.signals = signals;
 }
 
 //Signal processing functions
@@ -206,6 +225,18 @@ static void constructStatusMsg(JsonDocument &doc) {
 
   doc["station_identifier"] = STATION_ID;
   doc["state"] = station_status.state;
+  doc["controller_name"] = station_status.controller_name;
+  doc["position"] = station_status.postion;
+  doc["rotation"] = station_status.rotation;
+  
+  JsonArray capacity_keys = doc["capacity_keys"].to<JsonArray>();
+  for (const uint8_t key : station_status.capacity_keys) {
+    capacity_keys.add(key);
+  }
+  JsonArray capacity_values = doc["capacity_values"].to<JsonArray>();
+  for (const uint32_t value : station_status.capacity_values) {
+    capacity_values.add(value);
+  }
 
   JsonArray operations = doc["supported_operations"].to<JsonArray>();
   for (const RosTypes::Operation op : supported_operations) {
@@ -512,9 +543,11 @@ void loop() {
 
   switch (station_status.state) {
     case RosTypes::OFFLINE:
+      Serial.println("Station state set to OFFLINE; attempting to connect to WiFi...");
       connect_to_wifi();
       break;
     case RosTypes::WAITING_FOR_ROS:
+      Serial.println("Station state set to WAITING_FOR_ROS; attempting to connect to ROS...");
       connect_to_ros();
       ws.loop();
       break;

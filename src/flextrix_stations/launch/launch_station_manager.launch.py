@@ -7,7 +7,7 @@ def generate_launch_description() -> LaunchDescription:
         [
             Node(
                 package='flextrix_stations',
-                executable='station_manager_node.py',
+                executable='station_manager',
                 name='station_manager',
                 output='screen',
             ),

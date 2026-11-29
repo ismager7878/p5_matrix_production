@@ -13,10 +13,17 @@ from flextrix_msgs.msg import Station, StationStatus, SignalDescriptor, SignalDe
 from flextrix_msgs.action import ActivateStation
 from rcl_interfaces.msg import ParameterType, ParameterValue
 
-class PythonNode(Node):
+class StationControllerNode(Node):
+    """
+    A generic station controller node that can be used for any station type. Override the "execution_function" to implement the station's specific behavior. EX: self.execution_function = self.laser_execute_callback
     
-    def __init__(self) -> None:
-        super().__init__('laser_station')
+    Use self.esp_pub.publish(SignalDescriptorArray) to send signals to the ESP
+    
+    Override the "self.esp_callback_function(msg)" to read signals from the ESP.
+    """
+    def __init__(self, controller_name: str) -> None:
+        """A generic station controller node that can be used for any station type. Override the "execution_function" to implement the station's specific behavior. EX: self.execution_function = self.laser_execute_callback"""
+        super().__init__(controller_name)
         # Process types (Station.LASER, Station.MOUNT_BACK_BLACK, ...) this station can do
         self.declare_parameter('supported_operations', Parameter.Type.INTEGER_ARRAY)
         # Remaining stock per process type, capacity_values[i] belongs to capacity_keys[i], -1 is unlimited
@@ -24,13 +31,13 @@ class PythonNode(Node):
         self.declare_parameter('capacity_values', Parameter.Type.INTEGER_ARRAY)
         self.declare_parameter('station_id', '')  # Defaults to the last part of the namespace, e.g. 'cover1'
         self.declare_parameter('cycle_time', 1.0)
-        self.declare_parameter('position', [0, 0])  # [x, y] of the station on the flyway
+        self.declare_parameter('position', '0,0')  # [x, y] of the station on the flyway
         self.declare_parameter('rotation', 0)  # Rotation of the station on the flyway, in degrees
         self.declare_parameter('operation_margins', '')  # Margin values for how much space is needed for the stations sequence of local operations(If it has any), and can either be symetric or defined for each side: Ex. "x_marign,y_margin" or "margin_top, margin_right, margin_bottom, margin_left".
-        
+        self.declare_parameter('required_signals', Parameter.Type.STRING_ARRAY)  # Signals that must be present for the station to be considered IDLE, e.g. ['laser']
         self.status = Station()
-        self.required_signals = ['laser']
         
+        self.required_signals = self.get_parameter('required_signals').value
         self.status.station_id = self.get_parameter('station_id').value 
         
         self.esp_namespace = f'/station_esp/{self.status.station_id}'
@@ -54,14 +61,15 @@ class PythonNode(Node):
             raise ValueError(f"Parameter 'operation_margins' must be a string, got {self.margin_param.type_}")
      
         position = self.get_parameter('position').value
-        if len(position) != 2:
-            raise ValueError(f"Parameter 'position' must be [x, y], got {list(position)}")
-        
-        self.status.position = f"{position[0]},{position[1]}"
+
+        self.status.position = position
         self.status.rotation = self.get_parameter('rotation').value
         self.status.status = Station.OFFLINE
     
         self.status.operation_margins = self.margin_param.value
+        
+        self.execution_function = None
+        self.esp_callback_function = None  # Optional callback for when the ESP sends a status message, e.g. to read signals and set station status to IDLE when all required signals are present
         
         # The namespace is unique per station, so it makes a readable id that can't collide
         self.status.supported_operations = self.int_list_parameter('supported_operations')
@@ -110,51 +118,29 @@ class PythonNode(Node):
             self.status.status = Station.OFFLINE
             return
         
+        if self.esp_callback_function is not None:
+            self.esp_callback_function(msg)
+        
     def publish_message(self) -> None:
         self.status_pub.publish(self.status)
         pass
 
-    def create_signal_msg(self, name, direction):
-            
-        laser_signal = SignalDescriptor()
-
-        laser_signal.name = name
-        laser_signal.direction = direction
-        
-        return laser_signal
         
     def execute_callback(self, goal_handle) -> ActivateStation.Result:
-        """Fake the processing by waiting the cycle time, then succeed."""
-        cycle_time = self.status.cycle_time
-        self.get_logger().info(f'Processing started, waiting {cycle_time:.2f}s')
 
         self.status.status = Station.BUSY
         
         feedback = ActivateStation.Feedback()
         feedback.status = ActivateStation.Goal.EXECUTING
         goal_handle.publish_feedback(feedback)
-
-        signal_array_msg = SignalDescriptorArray()
-
-        laser_signal = self.create_signal_msg("laser", SignalDescriptor.INPUT)
-
-        value = ParameterValue()
-        value.bool_value = True
-        value.type = ParameterType.PARAMETER_BOOL
         
-        laser_signal.value = value
-        
-        signal_array_msg.signals = [laser_signal]
-        
-        self.esp_pub.publish(signal_array_msg)
-        
-        time.sleep(1)
-        
-        laser_signal.value.bool_value = False
-        
-        signal_array_msg.signals = [laser_signal]
-        
-        self.esp_pub.publish(signal_array_msg)        
+        if(self.execution_function is None ):
+            self.get_logger().info("No execution function defined, waiting for cycle time")
+            time.sleep(self.status.cycle_time)
+        else:
+            self.get_logger().info("Execution function defined, calling it")
+            self.execution_function(goal_handle)
+                 
         
         self.status.status = Station.IDLE
         goal_handle.succeed()
@@ -166,18 +152,3 @@ class PythonNode(Node):
         self.get_logger().info(result.message)
         return result
 
-
-def main(args: list[str] | None = None) -> None:
-    rclpy.init(args=args)
-    node = PythonNode()
-    executor = MultiThreadedExecutor()
-    executor.add_node(node)
-    try:
-        executor.spin()
-    finally:
-        node.destroy_node()
-        rclpy.shutdown()
-
-
-if __name__ == '__main__':
-    main()
