@@ -12,7 +12,9 @@ namespace PinMaps {
   enum PinType {
     SERVO = 11,
     DIST_SENSOR = 12,
-    ON_OFF = 13
+    ON_OFF = 13,
+    ADC_READ = 14,
+    TF_SENSOR = 15
   };
 
   struct PinMapElement {

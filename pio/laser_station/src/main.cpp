@@ -10,15 +10,18 @@
 #include <format>
 #include <algorithm>
 
+#include <vl53lx_class.h>
+#include "SoftWire.h"
+
 #include "PinMaps.hpp"
 #include "RosTypes.hpp"
 
 //------------------ STATION CONFIGURATION -------------
 
 const char* STATION_ID = "a0d09e1379734fd6a2ec5d9eb5d99afb"; // ORIGNAL UUID: "a4013266-0248-4881-b0a2-dae3b7a99bff";
-const char* SSID = "babahuan"; // "TP-Link_21A1"; // 
-const char* PASS = "Dovnepanda2024"; // "75237547";
-const char* SERVER = "192.168.50.113"; // "192.168.1.102"; 
+const char* SSID = "TP-Link_285E"; // "TP-Link_21A1"; // 
+const char* PASS = "gruppe543"; // "75237547";
+const char* SERVER = "192.168.0.102"; // "192.168.1.102"; 
 const String WS_PATH = "/capability"; // The path of the websocket where messages are transmitted and received
 const uint16_t WS_PORT = 9000; // Currently assigned as http port to transmit websocket data
 
@@ -28,7 +31,7 @@ const std::vector<RosTypes::Operation> supported_operations = {
   RosTypes::DRILL_HOLE
 };
 
-const String CONTROLLER_NAME = "LaserStationController";
+const String CONTROLLER_NAME = "LoadingStationController";
 
 const int16_t STATION_ROTATION = 0; // Range is between -180 and 180 degrees, where 0 is the default orientation of the station
 const String STATION_POSITION = "1,1"; // The position of the flyway which the operation is performed. 0,0 is the bottom left flyway
@@ -39,10 +42,17 @@ const std::vector<uint32_t> MAX_CAPACITY_VALUES = {}; // Corresponding values to
 
 
 // PinMapElement: {name, pin, direction, type}
-// Supported pin types: SERVO, DIST_SENSOR, ON_OFF
+// Supported pin types: SERVO, DIST_SENSOR, ON_OFF, ADC_READ, TF_SENSOR Pin{SCL, SDA}
 std::vector<PinMaps::PinMapElement> pin_map = {
-  {"laser", 6, PinMaps::WRITE, PinMaps::ON_OFF}
-  //{"dist_sensor", {6, 5}, PinMaps::READ, PinMaps::DIST_SENSOR},
+  {"tf_1", {20, 19}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"tf_2", {20, 6}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"tf_3", {20, 16}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"tf_4", {20, 17}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"light_1", 4, PinMaps::READ, PinMaps::ADC_READ},
+  {"servo_1", 23, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_2", 22, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_3", 21, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_4", 7, PinMaps::WRITE, PinMaps::SERVO},
 };
 
 // ------------- ANYTHING BELOW THIS LINE IS NOT STATION SPECIFIC AND CAN BE USED FOR ALL STATIONS. ---------------------
@@ -51,8 +61,21 @@ std::vector<PinMaps::PinMapElement> pin_map = {
 #define LED_PIN 9
 #define LED_COUNT 1
 
+#define TOF_I2C_FREQ  100000
+#define TOF_ADDR_7BIT 0x29  // VL53L3CX default address
+
 const int PWM_FREQ = 50;
 const int PWM_RES = 14;
+
+std::vector<SoftWire*> bus;
+std::vector<VL53LX*> tof_sensors;
+std::vector<int> tof_mm;
+
+std::vector<bool> tof_present;
+// For each pin_map entry: its index into tof_sensors/tof_present/tof_mm, or -1
+// if the entry is not a TF sensor. pin_map and the tof_* vectors are indexed
+// differently as soon as pin_map contains anything other than TF sensors.
+std::vector<int> pin_to_tof;
 
 WebSocketsClient ws;
 Adafruit_NeoPixel status_led(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
@@ -65,8 +88,9 @@ void servoWrite(int servoPin, int angle) {
   ledcWrite(servoPin, (uint32_t)((us / 20000.0) * ((1 << PWM_RES) - 1)));
 }
 
-
 void initialize_pin_map() {
+  pin_to_tof.assign(pin_map.size(), -1);
+
   for (const auto& pin : pin_map) {
     // Distance sensors always need an output trigger and an input echo, regardless of
     // the signal's direction (which is READ from ROS' point of view).
@@ -74,6 +98,34 @@ void initialize_pin_map() {
       pinMode(pin.pins[0], OUTPUT); // Trigger pin
       digitalWrite(pin.pins[0], LOW);
       pinMode(pin.pins[1], INPUT);  // Echo pin
+      continue;
+    }
+
+    if(pin.type == PinMaps::TF_SENSOR) {
+      bus.push_back(new SoftWire(pin.pins[1], pin.pins[0]));
+      tof_sensors.push_back(new VL53LX(bus.back(), -1));
+      tof_mm.push_back(-1);
+      pin_to_tof[&pin - &pin_map[0]] = tof_sensors.size() - 1;
+
+      bus.back()->beginBus();
+      bus.back()->setClock(TOF_I2C_FREQ);
+
+      bus.back()->beginTransmission(TOF_ADDR_7BIT);
+      uint8_t err = bus.back()->endTransmission();
+      if (err) {
+        Serial.printf("ToF (SDA=%d): not found at 0x%02X (err %d) - skipped\n",
+                      pin.pins[1], TOF_ADDR_7BIT, err);
+
+        tof_present.push_back(false);
+        continue;
+      }
+
+      int status = tof_sensors.back()->InitSensor(TOF_ADDR_7BIT << 1);
+      tof_present.push_back(true);
+      Serial.printf("ToF(SDA=%d): found, init status = %d\n",
+                        pin.pins[1], status);
+      
+      tof_sensors.back()->VL53LX_StartMeasurement();
       continue;
     }
 
@@ -124,6 +176,12 @@ void setup_status_messages(){
     } else if (pin.type == PinMaps::DIST_SENSOR) {
       signal.value.type = RosTypes::FLOAT;
       signal.value.float_value = 0.0; // Default to 0.0 cm
+    } else if (pin.type == PinMaps::ADC_READ) {
+      signal.value.type = RosTypes::INTEGER;
+      signal.value.int_value = 0; // Default to 0 
+    } else if (pin.type == PinMaps::TF_SENSOR) {
+      signal.value.type = RosTypes::INTEGER;
+      signal.value.int_value = -1; // Default to -1 (not detected)
     }
 
     signals.push_back(signal);
@@ -149,6 +207,39 @@ double read_ultrasonic_sensor(uint8_t trigger_pin, uint8_t echo_pin) {
   return NAN; // No echo received; the caller decides what to do with a missed read
 }
 
+
+static int pollSensor(int index)
+{
+   if (!tof_present[index]) return -1;
+
+   uint8_t ready = 0;
+   if (tof_sensors[index]->VL53LX_GetMeasurementDataReady(&ready) != 0 || !ready) return -2;
+
+   VL53LX_MultiRangingData_t data;
+   int status = tof_sensors[index]->VL53LX_GetMultiRangingData(&data);
+   int distance_mm = -1;
+   if (status == 0) {
+      // Serial.print("ToF sensor '");
+      // Serial.print(pin_map[index].name);
+      // Serial.print("' found ");
+      // Objects are sorted nearest first; keep the closest VALID one
+      // (RangeStatus 0). Anything else is a failed/unreliable measurement.
+      for (int j = 0; j < data.NumberOfObjectsFound; j++) {
+         if (data.RangeData[j].RangeStatus == VL53LX_RANGESTATUS_RANGE_VALID) {
+            distance_mm = data.RangeData[j].RangeMilliMeter;
+            // Serial.print("ToF sensor '");
+            // Serial.print(pin_map[index].name);
+            // Serial.print("' distance: ");
+            // Serial.print(distance_mm);
+            // Serial.println(" mm");
+            break;
+         }
+      }
+   }
+   tof_sensors[index]->VL53LX_ClearInterruptAndStartMeasurement();
+   return distance_mm;
+}
+
 // HC-SR04 style sensors need ~60 ms between pings, otherwise the previous ping's
 // echoes are still bouncing around and reads time out or come back wrong.
 const uint32_t DIST_READ_INTERVAL_MS = 60;
@@ -160,14 +251,13 @@ void perform_reads(){
   static uint32_t last_read_ms = 0;
   static uint8_t misses = 0;
 
-  if (millis() - last_read_ms < DIST_READ_INTERVAL_MS) {
-    return;
-  }
-  last_read_ms = millis();
-
   for (auto& pin : pin_map) {
     if (pin.direction == PinMaps::READ || pin.direction == PinMaps::READ_WRITE) {
       if (pin.type == PinMaps::DIST_SENSOR) {
+         if (millis() - last_read_ms < DIST_READ_INTERVAL_MS) {
+            continue;
+          }
+          last_read_ms = millis();
         double distance = read_ultrasonic_sensor(pin.pins[0], pin.pins[1]);
         if (isnan(distance)) {
           if (misses < DIST_MAX_MISSES) {
@@ -181,10 +271,42 @@ void perform_reads(){
         for (auto& signal : station_status.signals) {
           if (signal.name == pin.name) {
             signal.value.float_value = distance;
-            break;
+            continue;
           }
         }
       }
+      if (pin.type == PinMaps::ADC_READ) {
+        int adc_value = analogRead(pin.pin);
+        for (auto& signal : station_status.signals) {
+          if (signal.name == pin.name) {
+            signal.value.int_value = adc_value;
+            continue;
+          }
+        }
+      }
+      if (pin.type == PinMaps::TF_SENSOR) {
+        int tof_index = pin_to_tof[&pin - &pin_map[0]];
+        int distance_mm = tof_index >= 0 ? pollSensor(tof_index) : -1;
+        if (distance_mm == -2) {
+          continue; // Not ready yet, skip this cycle
+        }
+        // Serial.print("ToF sensor '");
+        // Serial.print(pin.name);
+        // Serial.print("' distance: ");
+        // if (distance_mm >= 0) {
+        //   Serial.print(distance_mm);
+        //   Serial.println(" mm");
+        // } else {
+        //   Serial.println("not detected");
+        // }
+        for (auto& signal : station_status.signals) {
+          if (signal.name == pin.name) {
+            signal.value.int_value = distance_mm;
+            continue;
+          }
+        }
+      }
+
     }
   }
 }
