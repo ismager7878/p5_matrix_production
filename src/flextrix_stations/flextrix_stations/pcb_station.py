@@ -38,8 +38,10 @@ class PythonNode(Node):
             10,
         )
 
+        self.is_A = True
+        self.servo_integer_value = 90
+
         self.status = Station()
-        self.status.cycle_time = self.get_parameter('cycle_time').value
 
         self.signalDescriptor = SignalDescriptor()
         self.signalDescriptor.value = ParameterValue()
@@ -100,43 +102,9 @@ class PythonNode(Node):
         self.signalDescriptor.value.integer_value = value
         self.signalDescriptor_pub.publish(self.signalDescriptor_array)
 
-    def action_parameters(self, parameters: str) -> tuple[str, int]:
-        try:
-            values = json.loads(parameters)
-        except json.JSONDecodeError as error:
-            raise ValueError("Action parameters must be a JSON object") from error
-
-        if not isinstance(values, dict):
-            raise ValueError("Action parameters must be a JSON object")
-
-        dispensing_side = values.get("dispensing_side")
-        if dispensing_side not in ("A", "B"):
-            raise ValueError("'dispensing_side' must be either 'A' or 'B'")
-
-        integer_value = values.get("integer_value")
-        if isinstance(integer_value, bool) or not isinstance(integer_value, int):
-            raise ValueError("'integer_value' must be an integer")
-        if not 0 <= integer_value <= 180:
-            raise ValueError("'integer_value' must be between 0 and 180")
-        return dispensing_side, integer_value
-
     def execute_callback(self, goal_handle) -> ActivateStation.Result:
         """Fake the processing by waiting the cycle time, then succeed."""
-        try:
-            dispensing_side, integer_value = self.action_parameters(
-                goal_handle.request.parameters
-            )
-        except ValueError as error:
-            self.get_logger().error(str(error))
-            goal_handle.abort()
-            result = ActivateStation.Result()
-            result.success = False
-            result.code = ActivateStation.Goal.FAILURE
-            result.message = str(error)
-            return result
-
-        cycle_time = self.status.cycle_time
-        self.get_logger().info(f'Processing started, waiting {cycle_time:.2f}s')
+        self.get_logger().info(f'Processing started')
 
         self.status.status = Station.BUSY
         
@@ -144,21 +112,38 @@ class PythonNode(Node):
         feedback.status = ActivateStation.Goal.EXECUTING
         goal_handle.publish_feedback(feedback)
 
-        self.publish_servo_SignalDescriptor_to_cmd(
-            f"servo_{dispensing_side}",
-            ParameterType.PARAMETER_INTEGER,
-            integer_value,
-        )
+        if self.is_A:
+            self.publish_servo_SignalDescriptor_to_cmd(
+                "servo_A",
+                ParameterType.PARAMETER_INTEGER,
+                self.servo_integer_value,
+            )   
 
-        time.sleep(cycle_time)
+            time.sleep(1)
 
-        self.publish_servo_SignalDescriptor_to_cmd(
-            f"servo_{dispensing_side}",
-            ParameterType.PARAMETER_INTEGER,
-            0,
-        )
+            self.publish_servo_SignalDescriptor_to_cmd(
+                "servo_A",
+                ParameterType.PARAMETER_INTEGER,
+                0,
+            )
+        else:
+            self.publish_servo_SignalDescriptor_to_cmd(
+                "servo_B",
+                ParameterType.PARAMETER_INTEGER,
+                self.servo_integer_value,
+            )   
+
+            time.sleep(1)
+
+            self.publish_servo_SignalDescriptor_to_cmd(
+                "servo_B",
+                ParameterType.PARAMETER_INTEGER,
+                0,
+            )
         
-
+        # Switch sides on the PCB station
+        self.is_A = not self.is_A
+        
         self.status.status = Station.IDLE
         goal_handle.succeed()
         

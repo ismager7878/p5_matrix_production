@@ -39,8 +39,8 @@ def generate_launch_description() -> LaunchDescription:
         [
             Node(
                 package='flextrix_stations',
-                executable='pcb_stationOLD',
-                name='pcb_stationOLD',
+                executable='pcb_station',
+                name='pcb_station',
                 namespace=f'station/{namespace}',
                 parameters=[params],
                 output='screen',
