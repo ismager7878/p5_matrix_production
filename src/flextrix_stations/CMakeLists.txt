@@ -22,6 +22,13 @@ install(
   DESTINATION lib/${PROJECT_NAME}
 )
 
+install (
+  PROGRAMS
+    ${PROJECT_NAME}/pcb_station_controller.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME pcb_station_controller
+)
+
 install(
   PROGRAMS
     ${PROJECT_NAME}/laser_station_controller.py

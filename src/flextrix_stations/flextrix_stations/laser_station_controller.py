@@ -16,8 +16,7 @@ class LaserStationController(StationControllerNode):
         super().__init__('laser_station_controller')
         
         self.execution_function = self.laser_execute_callback
-        
-        self.esp_callback_function = self.esp_callback
+
 
     def create_signal_msg(self, name, direction):
             

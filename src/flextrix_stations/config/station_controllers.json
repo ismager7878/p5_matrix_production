@@ -9,6 +9,16 @@
             "required_signals": [
                 "laser"
             ]
+        },
+        {
+            "name": "PCBStationController",
+            "excutable_name": "pcb_station_controller",
+            "namespace": "pcb_station",
+            "cycle_time": 3.0,
+            "required_signals": [
+                "servo_A",
+                "servo_B"
+            ]
         }
         
     ]
