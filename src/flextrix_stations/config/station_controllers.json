@@ -26,8 +26,15 @@
             "namespace": "loading_unload_station",
             "cycle_time": 3.0,
             "required_signals": [
-                "servo_A",
-                "servo_B"
+                 "tf_1",
+                "tf_2",
+                "tf_3",
+                "tf_4",
+                "light_1",
+                "servo_1",
+                "servo_2",
+                "servo_3",
+                "servo_4"
             ]
         }
         
