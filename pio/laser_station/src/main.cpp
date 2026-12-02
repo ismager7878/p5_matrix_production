@@ -46,8 +46,8 @@ const std::vector<uint32_t> MAX_CAPACITY_VALUES = {}; // Corresponding values to
 // PinMapElement: {name, pin, direction, type}
 // Supported pin types: SERVO, DIST_SENSOR, ON_OFF, ADC_READ, TF_SENSOR Pin{SCL, SDA}
 std::vector<PinMaps::PinMapElement> pin_map = {
-  {"servo_A", 17, PinMaps::WRITE, PinMaps::SERVO},
-  {"servo_B", 16, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_A", 20, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_B", 6, PinMaps::WRITE, PinMaps::SERVO},
 };
 
 // ------------- ANYTHING BELOW THIS LINE IS NOT STATION SPECIFIC AND CAN BE USED FOR ALL STATIONS. ---------------------

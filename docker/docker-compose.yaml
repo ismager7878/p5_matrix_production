@@ -55,7 +55,6 @@ services:
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
       - ../:/home/ws/
-      - /home/ws/node_modules
       - /dev:/dev
     stdin_open: true
     tty: true
