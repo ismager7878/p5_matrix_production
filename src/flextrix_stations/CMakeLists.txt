@@ -24,6 +24,14 @@ install(
 
 install (
   PROGRAMS
+    ${PROJECT_NAME}/load_unload_station_controller.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME  loading_unload_station_controller
+)
+
+
+install (
+  PROGRAMS
     ${PROJECT_NAME}/pcb_station_controller.py
   DESTINATION lib/${PROJECT_NAME}
   RENAME pcb_station_controller

@@ -19,9 +19,9 @@
 //------------------ STATION CONFIGURATION -------------
 
 
-const char* SSID = "TP-Link_285E"; // "TP-Link_21A1"; // 
-const char* PASS = "gruppe543"; // "75237547";
-const char* SERVER = "192.168.0.102"; // "192.168.1.102"; 
+const char* SSID = "matrix_table_mikrotik"; // "TP-Link_21A1"; // 
+const char* PASS = "matrix_table2"; // "75237547";
+const char* SERVER = "172.20.100.173"; // "192.168.1.102"; 
 const String WS_PATH = "/capability"; // The path of the websocket where messages are transmitted and received
 const uint16_t WS_PORT = 9000; // Currently assigned as http port to transmit websocket data
 
@@ -30,10 +30,15 @@ const uint32_t STATUS_PUBLISH_INTERVAL_MS = 500; // Publish status every 500 ms
 const char* STATION_ID = "b522df9f23b14399aab9b4956ef70699"; // ORIGNAL UUID: "a4013266-0248-4881-b0a2-dae3b7a99bff";
 
 const std::vector<RosTypes::Operation> supported_operations = {
-  RosTypes::MOUNT_PCB
+  RosTypes::MOUNT_BACK_BLACK,
+  RosTypes::MOUNT_BACK_BLUE,
+  RosTypes::MOUNT_FRONT_BLACK,
+  RosTypes::MOUNT_FRONT_BLUE,
+  RosTypes::UNLOAD_PHONE
+
 };
 
-const String CONTROLLER_NAME = "PCBStationController";
+const String CONTROLLER_NAME = "LoadUnloadStationController";
 
 const int16_t STATION_ROTATION = 0; // Range is between -180 and 180 degrees, where 0 is the default orientation of the station
 const String STATION_POSITION = "1,1"; // The position of the flyway which the operation is performed. 0,0 is the bottom left flyway
@@ -46,10 +51,16 @@ const std::vector<uint32_t> MAX_CAPACITY_VALUES = {}; // Corresponding values to
 // PinMapElement: {name, pin, direction, type}
 // Supported pin types: SERVO, DIST_SENSOR, ON_OFF, ADC_READ, TF_SENSOR Pin{SCL, SDA}
 std::vector<PinMaps::PinMapElement> pin_map = {
-  {"servo_A", 20, PinMaps::WRITE, PinMaps::SERVO},
-  {"servo_B", 6, PinMaps::WRITE, PinMaps::SERVO},
+  {"tf_1", {20, 19}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"tf_2", {20, 6}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"tf_3", {20, 16}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"tf_4", {20, 17}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"light_1", 4, PinMaps::READ, PinMaps::ADC_READ},
+  {"servo_1", 23, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_2", 22, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_3", 21, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_4", 7, PinMaps::WRITE, PinMaps::SERVO},
 };
-
 // ------------- ANYTHING BELOW THIS LINE IS NOT STATION SPECIFIC AND CAN BE USED FOR ALL STATIONS. ---------------------
 
 
