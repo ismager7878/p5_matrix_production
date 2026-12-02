@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-from build.flextrix_msgs.ament_cmake_python.flextrix_msgs.flextrix_msgs.msg._station_status import StationStatus
+from flextrix_msgs.msg import StationStatus
 from generic_station_controller import StationControllerNode
 from flextrix_msgs.msg import Station, SignalDescriptorArray, SignalDescriptor
 from flextrix_msgs.action import ActivateStation
