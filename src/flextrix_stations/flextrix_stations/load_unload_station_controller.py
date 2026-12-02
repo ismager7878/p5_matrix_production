@@ -8,6 +8,7 @@ from rcl_interfaces.msg import ParameterType, ParameterValue
 import rclpy
 from rclpy.node import Node
 import time
+import json
 from rclpy.executors import MultiThreadedExecutor
 
 
@@ -22,9 +23,25 @@ class LoadUnloadStationController(StationControllerNode):
         
         
     def esp_read(self, msg: StationStatus) -> None:
+        signals = msg.signals
+        light_value = next(s.value.interger_value for s in signals if s.name == "light_1")
+        self.get_logger(f"Value: {light_value}")
+
+        self.status.
+
         pass
 
     def laser_execute_callback(self, goal_handle):
+
+        params = json.load(goal_handle.request.parameters, None)
+
+        if params is None:
+            return 
+
+        goal_index = int(params["operation_index"])
+        self.get_logger(f"Goal: {goal_index}")
+        
+        
         pass
         
 def main(args: list[str] | None = None) -> None:
