@@ -1,8 +1,7 @@
 import time
 from py_openshowvar import openshowvar
 
-from flextrix_stations.gripper_interface import GripperInterface
-
+from gripper_interface import GripperInterface
 
 class KukaError(Exception):
     """Raised when communication with the KUKA robot or a robot command fails."""
@@ -138,8 +137,8 @@ class KukaMatrixRobot:
 
 
 if __name__ == "__main__":
-    #with KukaMatrixRobot("172.20.100.14", port=7001, gripper_id=1) as robot:
+    with KukaMatrixRobot("172.20.100.14", port=7001, gripper_id=3) as robot:
     #with KukaMatrixRobot("172.20.100.16", port=7000, gripper_id=1) as robot:
-    with KukaMatrixRobot("172.20.100.15", port=7000, gripper_id=1) as robot:
+    #with KukaMatrixRobot("172.20.100.15", port=7000, gripper_id=1) as robot:
         robot.run_program(1)
         print(robot.status())
