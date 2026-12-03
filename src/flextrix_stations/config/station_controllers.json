@@ -1,0 +1,42 @@
+{
+    "controllers": [
+        {
+            "name": "LaserStationController",
+            "excutable_name": "laser_station_controller",
+            "namespace": "laser_station",
+            "operation_margins": "48,28,48,28",
+            "cycle_time": 3.0,
+            "required_signals": [
+                "laser"
+            ]
+        },
+        {
+            "name": "PCBStationController",
+            "excutable_name": "pcb_station_controller",
+            "namespace": "pcb_station",
+            "cycle_time": 3.0,
+            "required_signals": [
+                "servo_A",
+                "servo_B"
+            ]
+        },
+        {
+            "name": "LoadUnloadStationController",
+            "excutable_name": "loading_unload_station_controller",
+            "namespace": "loading_unload_station",
+            "cycle_time": 3.0,
+            "required_signals": [
+                 "tf_1",
+                "tf_2",
+                "tf_3",
+                "tf_4",
+                "light_1",
+                "servo_1",
+                "servo_2",
+                "servo_3",
+                "servo_4"
+            ]
+        }
+        
+    ]
+}

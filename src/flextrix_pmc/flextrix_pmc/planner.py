@@ -357,10 +357,10 @@ class PhoneType():
         processes.append(top_cover_process)
 
         for hole in self.holes:
-            new_laser_process = new_process(Station.LASER)
-            new_laser_process.parameters['pos'] = hole
-            new_laser_process.id = f"{self.serial_nr}_laser_{hole}"
-            processes.append(new_laser_process)
+            new_drill_process = new_process(Station.DRILL_HOLE)
+            new_drill_process.parameters['pos'] = hole
+            new_drill_process.id = f"{self.serial_nr}_drill_{hole}"
+            processes.append(new_drill_process)
 
         for fuse in self.fuses:
             new_fuse_process = new_process(Station.MOUNT_FUSE)
@@ -686,6 +686,7 @@ class Planner(Node):
         self.processes: list[ProcessType] = [] 
         
         self.station_zones: dict[str, int] = {}  # station_id -> zone number
+        self.fenced_zones: set[int] = set()  # Zones whose fence is built, the startup routine removes every fence
         self.zone_id_offset = 0
         
         self.last_order_nr = -1
@@ -719,6 +720,7 @@ class Planner(Node):
         self.xbots: list[XbotStatus] = []
         
         self.last_transfer_index = -1
+        
     
         
         self.local_transfers: list[list[TransferType]] = []
@@ -914,6 +916,7 @@ class Planner(Node):
             return
         try:
             pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.REMOVE_FENCE)
+            self.fenced_zones.discard(zone_id)  # Only on success, a failed removal may leave the fence up
         except Exception as e:
             self.get_logger().warning(f'Could not remove fence of zone {zone_id} (station {station_id}): {e}')
 
@@ -1020,7 +1023,7 @@ class Planner(Node):
                                             
         return cells
 
-    def activate_station(self, transfer: TransferType, station_id: str | None = None) -> bool:
+    def activate_station(self, current_order: OrderType, transfer: TransferType, station_id: str | None = None) -> bool:
         """Ask a station to run a process, without blocking.
 
         Uses the transfer's target station unless station_id is given (local transfers have no to_station).
@@ -1028,6 +1031,17 @@ class Planner(Node):
         Returns False if the goal could not be sent.
         """
         station_id = station_id if station_id is not None else transfer.to_station
+        
+        phone = next((p for p in current_order.phones if p.serial_nr == transfer.phone_serial), None)
+        if phone is None:
+            self.get_logger().error(f'Phone {transfer.phone_serial} not found in order {current_order.order_nr}.')
+            return False
+        process = next((proc for proc in phone.processes if proc.id == transfer.process_id), None)
+        if process is None:
+            self.get_logger().error(f'Process {transfer.process_id} not found for phone {phone.serial_nr} in order {current_order.order_nr}.')
+            return False
+        
+        
 
         client = self.station_clients.get(station_id)
         if client is None:
@@ -1039,6 +1053,7 @@ class Planner(Node):
 
         goal = ActivateStation.Goal()
         goal.activate = True
+        goal.parameters = '{"operation_index":' + str(process.index) + '}'
 
         self.get_logger().info(f'Activating station {station_id}')
         future = client.send_goal_async(goal)
@@ -1118,7 +1133,7 @@ class Planner(Node):
                 continue
             
             if current_xbot.status == pm.XBOTSTATE.XBOT_IDLE and current_local.state == TransferType.MOVING:
-                self.activate_station(current_local, current_local.from_station)
+                self.activate_station(current_order, current_local, current_local.from_station)
                 continue
             
             if current_local.state == TransferType.DONE:
@@ -1267,7 +1282,7 @@ class Planner(Node):
 
             for transfer in arrived_transfers:
                 self.get_logger().info(f'Transfer {transfer.index} of phone {transfer.phone_serial} has arrived at station {transfer.to_station}.')
-                if not self.activate_station(transfer):
+                if not self.activate_station(current_order, transfer):
                     self.get_logger().error(f'Failed to activate station {transfer.to_station} for transfer {transfer.index} of phone {transfer.phone_serial}.')
                     transfer.approach = TransferType.APPROACH_LOCAL  # Report it as arrived again next tick, so the activation is retried
                     continue
@@ -1294,6 +1309,7 @@ class Planner(Node):
                 while tries < 10:
                     try:
                         pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.BUILD_FENCE)
+                        self.fenced_zones.add(zone_id)
                         self.get_logger().info(f'Activated zone {zone_id} for station {station_id} after transfer {transfer.index} of phone {transfer.phone_serial}.')
                         break
                     except Exception as e:
@@ -1307,8 +1323,16 @@ class Planner(Node):
                 
     
     def xbots_ready_for_autodrive(self) -> bool:
-        """MOVEALL autodriving may move every xbot out of the way, so the PMC rejects it (WRONGXBOTSTATE) while any xbot is not idle."""
-        not_idle = [x.xbot_id for x in self.xbots if x.status != pm.XBOTSTATE.XBOT_IDLE]
+        """MOVEALL autodriving may move every xbot out of the way, so the PMC rejects it (WRONGXBOTSTATE) while any xbot is not idle.
+
+        Xbots inside a fenced station zone are left out: they are busy at their station (e.g. local moves between holes)
+        and the fence keeps the autodriver out of the zone, so they should not hold up every other xbot's transfer.
+        """
+        fenced_xbots = {
+            s.xbot_id for s in self.stations
+            if s.xbot_id is not None and self.station_zones.get(s.station_id) in self.fenced_zones
+        }
+        not_idle = [x.xbot_id for x in self.xbots if x.status != pm.XBOTSTATE.XBOT_IDLE and x.xbot_id not in fenced_xbots]
         if not_idle:
             self.get_logger().info(f'Waiting for xbots {not_idle} to become idle before the next autodrive.', throttle_duration_sec=2.0)
             return False
@@ -1406,7 +1430,7 @@ class Planner(Node):
     def update_station_subscribers(self):
         #get list of topic names for stations
         topic_names = self.get_topic_names_and_types()
-        station_topics = [name for name, types in topic_names if any(t.startswith('flextrix_msgs/msg/Station') for t in types)]
+        station_topics = [name for name, types in topic_names if any(t == 'flextrix_msgs/msg/Station' for t in types)]
         
         #create subscribers for new station topics
         for topic in station_topics:
@@ -1421,6 +1445,12 @@ class Planner(Node):
                 )
                 with self._lock:
                     self.station_subscribers[topic] = subscriber
+            
+            if topic in self.station_subscribers and self.count_publishers(topic) == 0:
+                self.get_logger().info(f'Unsubscribing from station topic with no publishers: {topic}')
+                with self._lock:
+                    self.destroy_subscription(self.station_subscribers[topic])
+                    del self.station_subscribers[topic]
     
     def station_callback(self, msg: Station, topic: str):
         """Handle incoming station status messages."""
@@ -1579,11 +1609,6 @@ class Planner(Node):
         goal_handle.succeed()
         return self.make_result(True, NewOrder.Result.SUCCESS, f"Order {order_nr} completed successfully.")    
             
-               
-    def execute_plan(self, plan, goal_handle) -> bool:
-        """Placeholder: execute the plan, publishing feedback along the way."""
-        # TODO: implement execution, check goal_handle.is_cancel_requested between steps
-        return True
 
     def estimate_time(self, order: Order) -> int:
         """Placeholder: estimate remaining time for the order."""

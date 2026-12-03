@@ -57,7 +57,8 @@ RUN apt-get update && apt-get install -y ros-jazzy-rmw-zenoh-cpp
 RUN apt-get update && apt-get install -y \
   ros-jazzy-xacro \
   ros-jazzy-rviz2 \
-  ros-jazzy-rqt*
+  ros-jazzy-rqt* \
+  ros-jazzy-rclpy-message-converter
 
 # Define ROS environment variables
 ENV ROS_DISTRO=jazzy
@@ -85,7 +86,7 @@ WORKDIR /home/ws
 
 # rclnodejs' postinstall generates messages from AMENT_PREFIX_PATH, so ROS
 # must be sourced in the same RUN (env doesn't persist between RUN steps)
-RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && npm install RobotWebTools/rclnodejs#develop"
+RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && npm install rclnodejs@2.3.2"
 
 RUN chmod -R 777 /home/ws/node_modules
 RUN chmod -R 777 /home/ws/package.json
@@ -134,8 +135,6 @@ USER $USERNAME
 
 # Set working directory
 WORKDIR /home/ws
-
-RUN /bin/bash -c "source /opt/ros/jazzy/setup.bash && colcon build" || true
 
 ENTRYPOINT ["/entrypoint.sh"]
 # Enjoy ;)

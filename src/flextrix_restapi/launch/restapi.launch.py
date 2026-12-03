@@ -3,6 +3,7 @@ from launch import LaunchDescription
 from launch.actions import ExecuteProcess
 from launch.actions import RegisterEventHandler
 from launch.event_handlers import OnProcessExit
+from launch_ros.actions import Node
 
 from ament_index_python.packages import get_package_share_directory
 
@@ -42,7 +43,7 @@ def generate_launch_description():
             on_exit=[start_server],
         )
     )
-
+    
     ld.add_action(regenerate_interface_set)
     ld.add_action(start_server_after_regenerate)
 

@@ -18,16 +18,59 @@ find_package(flextrix_msgs REQUIRED)
 
 install(
   PROGRAMS
-    ${PROJECT_NAME}/laser_station.py
-    ${PROJECT_NAME}/station_manager_node.py
+    ${PROJECT_NAME}/generic_station_controller.py
   DESTINATION lib/${PROJECT_NAME}
 )
+
+install (
+  PROGRAMS
+    ${PROJECT_NAME}/load_unload_station_controller.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME  loading_unload_station_controller
+)
+
+
+install (
+  PROGRAMS
+    ${PROJECT_NAME}/pcb_station_controller.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME pcb_station_controller
+)
+
+install(
+  PROGRAMS
+    ${PROJECT_NAME}/laser_station_controller.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME laser_station_controller
+)
+
+install(
+  PROGRAMS
+    ${PROJECT_NAME}/station_manager_node.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME station_manager
+)
+
 
 install(
   PROGRAMS
     ${PROJECT_NAME}/test_station.py
   DESTINATION lib/${PROJECT_NAME}
   RENAME test_station
+)
+
+install(
+  PROGRAMS
+    ${PROJECT_NAME}/pcb_station_dispense_B.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME pcb_station_dispense_B
+)
+
+install(
+  PROGRAMS
+    ${PROJECT_NAME}/pcb_station.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME pcb_station
 )
 
 install(
