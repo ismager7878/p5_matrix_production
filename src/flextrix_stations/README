@@ -1,5 +1,26 @@
 ## PCB-station
 
+## Gripper interface
+
+`GripperInterface` keeps one class-shared TCP connection to the ESP. The first
+instance attempts to open all three grippers. Instances using different ESP
+addresses or ports cannot share the active connection.
+
+```python
+from flextrix_stations.gripper_interface import GripperInterface
+
+grippers = GripperInterface()  # ESP defaults: 172.20.100.167:9001
+grippers.open_gripper(1)
+grippers.close_gripper("gripper_2")
+
+# When finished with all GripperInterface instances:
+GripperInterface.disconnect()
+```
+
+`open_gripper` and `close_gripper` accept gripper numbers 1-3 or names
+`"gripper_1"` through `"gripper_3"`. Communication errors are raised to the
+caller. Use `disconnect()` to close the shared TCP connection.
+
 When flextrix_restapi and its restapi.launch.py is running...
 
 ... and flextrix_stations and its pcb_station.launch.py is running...

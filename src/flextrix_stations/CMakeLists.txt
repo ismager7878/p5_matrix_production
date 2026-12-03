@@ -14,7 +14,7 @@ find_package(flextrix_msgs REQUIRED)
 
 #ament_target_dependencies(cpp_node rclcpp std_msgs)
 
-#ament_python_install_package(${PROJECT_NAME})
+ament_python_install_package(${PROJECT_NAME})
 
 install(
   PROGRAMS
@@ -50,7 +50,6 @@ install(
   DESTINATION lib/${PROJECT_NAME}
   RENAME station_manager
 )
-
 
 install(
   PROGRAMS
