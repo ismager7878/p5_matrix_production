@@ -1,12 +1,25 @@
 import time
 from py_openshowvar import openshowvar
 
+from flextrix_stations.gripper_interface import GripperInterface
+
+
+class KukaError(Exception):
+    """Raised when communication with the KUKA robot or a robot command fails."""
+
+
 class KukaMatrixRobot:
 
-    def __init__(self, ip, port, poll=0.05):
+    def __init__(self, ip, port, gripper_id: int, poll=0.05):
+        if gripper_id not in (1, 2, 3):
+            raise ValueError("gripper_id must be 1, 2, or 3")
+
         self.ip = ip
         self.port = port
+        self.gripper_id = gripper_id
         self.poll = poll
+        self.gripper_interface = GripperInterface()
+        self._last_gripper_close = None
         self._client = None
         self._seq = 0
         self._client = openshowvar(self.ip, self.port)
@@ -21,7 +34,6 @@ class KukaMatrixRobot:
             self._client = None
 
     def __enter__(self):
-        self.connect()
         return self
 
     def __exit__(self, *exc):
@@ -29,7 +41,7 @@ class KukaMatrixRobot:
 
     # ---------- raw variable access ----------
     def _read(self, name):
-        raw = self._client.read(self.PREFIX + name, debug=False)
+        raw = self._client.read(name, debug=False)
         if not raw:
             raise KukaError(f"No response reading {name}")
         return raw.decode().strip()
@@ -37,7 +49,7 @@ class KukaMatrixRobot:
     def _write(self, name, value):
         if isinstance(value, bool):
             value = "TRUE" if value else "FALSE"
-        resp = self._client.write(self.PREFIX + name, str(value), debug=False)
+        resp = self._client.write(name, str(value), debug=False)
         if not resp:
             raise KukaError(f"No response writing {name}")
 
@@ -97,6 +109,13 @@ class KukaMatrixRobot:
         while self.busy:
             if time.monotonic() - t0 > timeout:
                 raise KukaError("Timeout waiting for program to finish")
+            close_requested = self._read_bool("STATUS_GRIPPER_CLOSE")
+            if close_requested != self._last_gripper_close:
+                if close_requested:
+                    self.gripper_interface.close_gripper(self.gripper_id)
+                else:
+                    self.gripper_interface.open_gripper(self.gripper_id)
+                self._last_gripper_close = close_requested
             time.sleep(self.poll)
         if self.error:
             return False
@@ -119,8 +138,8 @@ class KukaMatrixRobot:
 
 
 if __name__ == "__main__":
-    #with KukaMatrixRobot("172.20.100.14", port=7001) as robot:
-    #with KukaMatrixRobot("172.20.100.16", port=7000) as robot:
-    with KukaMatrixRobot("172.20.100.15", port=7000) as robot:
+    #with KukaMatrixRobot("172.20.100.14", port=7001, gripper_id=1) as robot:
+    #with KukaMatrixRobot("172.20.100.16", port=7000, gripper_id=1) as robot:
+    with KukaMatrixRobot("172.20.100.15", port=7000, gripper_id=1) as robot:
         robot.run_program(1)
         print(robot.status())
