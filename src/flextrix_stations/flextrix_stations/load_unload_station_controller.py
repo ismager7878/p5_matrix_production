@@ -9,8 +9,6 @@ import rclpy
 from rclpy.node import Node
 import time
 import json
-import os
-
 from rclpy.executors import MultiThreadedExecutor
 
 
