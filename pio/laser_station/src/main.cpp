@@ -30,10 +30,10 @@ const uint32_t STATUS_PUBLISH_INTERVAL_MS = 500; // Publish status every 500 ms
 const char* STATION_ID = "b522df9f23b14399aab9b4956ef70699"; // ORIGNAL UUID: "a4013266-0248-4881-b0a2-dae3b7a99bff";
 
 const std::vector<RosTypes::Operation> supported_operations = {
-  RosTypes::MOUNT_BACK_BLACK,
-  RosTypes::MOUNT_BACK_BLUE,
   RosTypes::MOUNT_FRONT_BLACK,
+  RosTypes::MOUNT_BACK_BLACK,
   RosTypes::MOUNT_FRONT_BLUE,
+  RosTypes::MOUNT_BACK_BLUE,
   RosTypes::UNLOAD_PHONE
 
 };
@@ -51,15 +51,15 @@ const std::vector<uint32_t> MAX_CAPACITY_VALUES = {}; // Corresponding values to
 // PinMapElement: {name, pin, direction, type}
 // Supported pin types: SERVO, DIST_SENSOR, ON_OFF, ADC_READ, TF_SENSOR Pin{SCL, SDA}
 std::vector<PinMaps::PinMapElement> pin_map = {
-  {"tf_1", {20, 19}, PinMaps::READ, PinMaps::TF_SENSOR},
-  {"tf_2", {20, 6}, PinMaps::READ, PinMaps::TF_SENSOR},
-  {"tf_3", {20, 16}, PinMaps::READ, PinMaps::TF_SENSOR},
-  {"tf_4", {20, 17}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"tf_1", {20, 6}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"tf_2", {20, 16}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"tf_3", {20, 17}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"tf_4", {20, 19}, PinMaps::READ, PinMaps::TF_SENSOR}, 
   {"light_1", 4, PinMaps::READ, PinMaps::ADC_READ},
-  {"servo_1", 23, PinMaps::WRITE, PinMaps::SERVO},
-  {"servo_2", 22, PinMaps::WRITE, PinMaps::SERVO},
-  {"servo_3", 21, PinMaps::WRITE, PinMaps::SERVO},
-  {"servo_4", 7, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_1", 21, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_2", 7, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_3", 22, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_4", 23, PinMaps::WRITE, PinMaps::SERVO},
 };
 // ------------- ANYTHING BELOW THIS LINE IS NOT STATION SPECIFIC AND CAN BE USED FOR ALL STATIONS. ---------------------
 
