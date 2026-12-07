@@ -24,10 +24,8 @@ class LoadUnloadStationController(StationControllerNode):
         
     def esp_read(self, msg: StationStatus) -> None:
         signals = msg.signals
-        light_value = next(s.value.interger_value for s in signals if s.name == "light_1")
-        self.get_logger(f"Value: {light_value}")
-
-        self.status.
+        light_value = next(s.value.integer_value for s in signals if s.name == "light_1")
+        self.get_logger().info(f"Value: {light_value}")
 
         pass
 
@@ -39,7 +37,7 @@ class LoadUnloadStationController(StationControllerNode):
             return 
 
         goal_index = int(params["operation_index"])
-        self.get_logger(f"Goal: {goal_index}")
+        self.get_logger().info(f"Goal: {goal_index}")
         
         
         pass
