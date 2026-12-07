@@ -1,7 +1,18 @@
-const String CONTROLLER_NAME = "LoadingStationController";
+const char* STATION_ID = "b522df9f23b14399aab9b4956ef70699";
+
+const std::vector<RosTypes::Operation> supported_operations = {
+  RosTypes::MOUNT_FRONT_BLACK,
+  RosTypes::MOUNT_BACK_BLACK,
+  RosTypes::MOUNT_FRONT_BLUE,
+  RosTypes::MOUNT_BACK_BLUE,
+  RosTypes::UNLOAD_PHONE
+
+};
+
+const String CONTROLLER_NAME = "LoadUnloadStationController";
 
 const int16_t STATION_ROTATION = 0; // Range is between -180 and 180 degrees, where 0 is the default orientation of the station
-const String STATION_POSITION = "1,1"; // The position of the flyway which the operation is performed. 0,0 is the bottom left flyway
+const   RosTypes::UNLOAD_PHONEString STATION_POSITION = "1,1"; // The position of the flyway which the operation is performed. 0,0 is the bottom left flyway
 
 // NOTE: For infite capacity, leave the corresponding entry in MAX_CAPACITY_KEYS empty. The controller will treat it as unlimited capacity for that operation.
 const std::vector<uint8_t> MAX_CAPACITY_KEYS = {}; // Identifiers for the CAPACITY_VALUES array
@@ -11,13 +22,13 @@ const std::vector<uint32_t> MAX_CAPACITY_VALUES = {}; // Corresponding values to
 // PinMapElement: {name, pin, direction, type}
 // Supported pin types: SERVO, DIST_SENSOR, ON_OFF, ADC_READ, TF_SENSOR Pin{SCL, SDA}
 std::vector<PinMaps::PinMapElement> pin_map = {
-  {"tf_1", {20, 19}, PinMaps::READ, PinMaps::TF_SENSOR},
-  {"tf_2", {20, 6}, PinMaps::READ, PinMaps::TF_SENSOR},
-  {"tf_3", {20, 16}, PinMaps::READ, PinMaps::TF_SENSOR},
-  {"tf_4", {20, 17}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"tf_1", {20, 6}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"tf_2", {20, 16}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"tf_3", {20, 17}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"tf_4", {20, 19}, PinMaps::READ, PinMaps::TF_SENSOR}, 
   {"light_1", 4, PinMaps::READ, PinMaps::ADC_READ},
-  {"servo_1", 23, PinMaps::WRITE, PinMaps::SERVO},
-  {"servo_2", 22, PinMaps::WRITE, PinMaps::SERVO},
-  {"servo_3", 21, PinMaps::WRITE, PinMaps::SERVO},
-  {"servo_4", 7, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_1", 21, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_2", 7, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_3", 22, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_4", 23, PinMaps::WRITE, PinMaps::SERVO},
 };

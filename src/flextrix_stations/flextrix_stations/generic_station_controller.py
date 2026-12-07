@@ -12,6 +12,8 @@ from rclpy.parameter import Parameter
 from flextrix_msgs.msg import Station, StationStatus, SignalDescriptor, SignalDescriptorArray
 from flextrix_msgs.action import ActivateStation
 from rcl_interfaces.msg import ParameterType, ParameterValue
+from threading import Lock
+
 
 class StationControllerNode(Node):
     """
@@ -42,9 +44,13 @@ class StationControllerNode(Node):
         
         self.esp_namespace = f'/station_esp/{self.status.station_id}'
         
+        self.lock_ = Lock()
+        
+        self.callback_group = ReentrantCallbackGroup()
+        
         self.status_pub = self.create_publisher(Station, 'status', 10)
         self.esp_pub = self.create_publisher(SignalDescriptorArray, f'{self.esp_namespace}/cmd', 10)
-        self.esp_sub = self.create_subscription(StationStatus, f'{self.esp_namespace}/status', self.esp_callback, 10)
+        self.esp_sub = self.create_subscription(StationStatus, f'{self.esp_namespace}/status', self.esp_callback, 10, callback_group=self.callback_group)
         
         self.write_signals = []
         self.read_signals = []
@@ -78,14 +84,13 @@ class StationControllerNode(Node):
         self.status.capacity_keys = capacity_keys
         self.status.capacity_values = capacity_values
         
-        callback_group = ReentrantCallbackGroup()
-        self.timer = self.create_timer(0.1, self.publish_message, callback_group=callback_group)
+        self.timer = self.create_timer(0.1, self.publish_message, callback_group=self.callback_group)
         self.action_server = ActionServer(
             self,
             ActivateStation,
             'cmd',
             self.execute_callback,
-            callback_group=callback_group,
+            callback_group=self.callback_group,
         )
 
     def int_list_parameter(self, name: str) -> list[int]:
@@ -97,29 +102,30 @@ class StationControllerNode(Node):
     
         
     def esp_callback(self, msg: StationStatus) -> None:
-        if msg.state == self.status.status:
-            return
-        
-        if msg.state == StationStatus.IDLE:
-            signal_names = [signal.name for signal in msg.signals]
-            if all(signal in signal_names for signal in self.required_signals):
-                self.get_logger().info("All required signals are present, setting station to IDLE")
-                self.status.status = Station.IDLE
-                
-                self.write_signals = [signal for signal in msg.signals if signal.direction == SignalDescriptor.OUTPUT or signal.direction == SignalDescriptor.INOUT]
-                self.read_signals = [signal for signal in msg.signals if signal.direction == SignalDescriptor.INPUT or signal.direction == SignalDescriptor.INOUT]
-            else:
-                self.get_logger().info("Not all required signals are present, setting station to OFFLINE")
+        with self.lock_:
+            if msg.state == self.status.status:
+                if self.esp_callback_function is not None:
+                    self.esp_callback_function(msg)
+                return
+            
+            if msg.state == StationStatus.IDLE:
+                signal_names = [signal.name for signal in msg.signals]
+                if all(signal in signal_names for signal in self.required_signals):
+                    self.get_logger().info("All required signals are present, setting station to IDLE")
+                    self.status.status = Station.IDLE
+                    
+                    self.write_signals = [signal for signal in msg.signals if signal.direction == SignalDescriptor.OUTPUT or signal.direction == SignalDescriptor.INOUT]
+                    self.read_signals = [signal for signal in msg.signals if signal.direction == SignalDescriptor.INPUT or signal.direction == SignalDescriptor.INOUT]
+                else:
+                    self.get_logger().info("Not all required signals are present, setting station to OFFLINE")
+                    self.status.status = Station.OFFLINE
+                    return
+            
+            if msg.state is not StationStatus.IDLE and msg.state is not StationStatus.BUSY:
+                self.get_logger().info(f"Received unknown state {msg.state}, setting station to OFFLINE")
                 self.status.status = Station.OFFLINE
                 return
         
-        if msg.state is not StationStatus.IDLE and msg.state is not StationStatus.BUSY:
-            self.get_logger().info(f"Received unknown state {msg.state}, setting station to OFFLINE")
-            self.status.status = Station.OFFLINE
-            return
-        
-        if self.esp_callback_function is not None:
-            self.esp_callback_function(msg)
         
     def publish_message(self) -> None:
         self.status_pub.publish(self.status)
