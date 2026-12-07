@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import logging
 import threading
 from socket import create_connection, socket
@@ -154,7 +155,7 @@ class GripperServiceNode(Node):
         """Create one SetBool service for each gripper."""
         super().__init__("gripper_interface")
         self.grippers = GripperInterface()
-        self.services = [
+        self.service_list = [
             self.create_service(
                 SetBool,
                 f"/gripper_{gripper_id}/set",
