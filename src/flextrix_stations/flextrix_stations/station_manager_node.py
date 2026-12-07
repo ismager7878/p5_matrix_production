@@ -29,7 +29,7 @@ class StationManager(Node):
         
         # Seconds to wait before relaunching a station whose launch exited (crashed, or no config for its uuid)
         self.declare_parameter('restart_delay', 5.0)
-        self.declare_parameter('station_lifetime', 2.0)  # Seconds to wait before killing a station whose ESP has disconnected
+        self.declare_parameter('station_lifetime', 5.0)  # Seconds to wait before killing a station whose ESP has disconnected
     
         self.launch_package = self.get_parameter('launch_package').value
         self.launch_file = self.get_parameter('launch_file').value

@@ -1,3 +1,5 @@
+#!/usr/bin/env python3
+
 import time
 from py_openshowvar import openshowvar
 
@@ -22,9 +24,9 @@ class KukaMatrixRobot:
         self._client = None
         self._seq = 0
         self._client = openshowvar(self.ip, self.port)
+        
         while not self._client.can_connect:
             time.sleep(0.1)
-            
         
  
     def disconnect(self):
@@ -79,7 +81,14 @@ class KukaMatrixRobot:
             "done": self.done,
             "error": self.error,
         }
-
+        
+    def palletize(self, x, y, z):
+        
+        self._write("PALLET_ROW", x)
+        self._write("PALLET_COL", y)
+        self._write("PALLET_LAYER", z)
+        
+        self.run_program(3)
     # ---------- commands ----------
     def start_program(self, prog_no, ack_timeout=5.0):
         """Request a program and wait until the robot has latched it.
@@ -136,9 +145,9 @@ class KukaMatrixRobot:
             raise KukaError(f"Program {prog_no} reported error")
 
 
-if __name__ == "__main__":
-    with KukaMatrixRobot("172.20.100.14", port=7001, gripper_id=3) as robot:
-    #with KukaMatrixRobot("172.20.100.16", port=7000, gripper_id=1) as robot:
-    #with KukaMatrixRobot("172.20.100.15", port=7000, gripper_id=1) as robot:
-        robot.run_program(1)
-        print(robot.status())
+# if __name__ == "__main__":
+#     with KukaMatrixRobot("172.20.100.14", port=7001, gripper_id=3) as robot:
+#     #with KukaMatrixRobot("172.20.100.16", port=7000, gripper_id=1) as robot:
+#     #with KukaMatrixRobot("172.20.100.15", port=7000, gripper_id=1) as robot:
+#         robot.run_program(1)
+#         print(robot.status())

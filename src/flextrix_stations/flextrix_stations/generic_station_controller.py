@@ -46,9 +46,11 @@ class StationControllerNode(Node):
         
         self.lock_ = Lock()
         
+        self.callback_group = ReentrantCallbackGroup()
+        
         self.status_pub = self.create_publisher(Station, 'status', 10)
         self.esp_pub = self.create_publisher(SignalDescriptorArray, f'{self.esp_namespace}/cmd', 10)
-        self.esp_sub = self.create_subscription(StationStatus, f'{self.esp_namespace}/status', self.esp_callback, 10, callback_group=ReentrantCallbackGroup())
+        self.esp_sub = self.create_subscription(StationStatus, f'{self.esp_namespace}/status', self.esp_callback, 10, callback_group=self.callback_group)
         
         self.write_signals = []
         self.read_signals = []
@@ -82,14 +84,13 @@ class StationControllerNode(Node):
         self.status.capacity_keys = capacity_keys
         self.status.capacity_values = capacity_values
         
-        callback_group = ReentrantCallbackGroup()
-        self.timer = self.create_timer(0.1, self.publish_message, callback_group=callback_group)
+        self.timer = self.create_timer(0.1, self.publish_message, callback_group=self.callback_group)
         self.action_server = ActionServer(
             self,
             ActivateStation,
             'cmd',
             self.execute_callback,
-            callback_group=callback_group,
+            callback_group=self.callback_group,
         )
 
     def int_list_parameter(self, name: str) -> list[int]:

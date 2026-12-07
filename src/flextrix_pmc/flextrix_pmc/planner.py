@@ -663,6 +663,10 @@ class OrderType:
 class Planner(Node):
     """Accepts new orders and plans/executes mover routes for them."""
 
+    # Seconds an xbot that was sent a move counts as moving while its status still says IDLE. Long enough for the status
+    # to catch up, and it also lets go of a move that finished before the status ever showed it (e.g. a very short one)
+    COMMAND_SETTLE_TIME = 1.0
+
     def __init__(self) -> None:
         super().__init__('planner')
         
@@ -687,6 +691,7 @@ class Planner(Node):
         
         self.station_zones: dict[str, int] = {}  # station_id -> zone number
         self.fenced_zones: set[int] = set()  # Zones whose fence is built, the startup routine removes every fence
+        self.commanded_xbots: dict[int, float] = {}  # xbot id -> time a move was sent, until its status shows it moving
         self.zone_id_offset = 0
         
         self.last_order_nr = -1
@@ -813,22 +818,21 @@ class Planner(Node):
     def trigger_autodrive_for_transfer_block(self, current_order: OrderType) -> bool:
         """Trigger autodriver for the current transfer block.
 
-        Returns False without changing anything when an xbot has to make room at a station but there is no free cell
-        to park it, so the block is retried on the next tick instead of skipping a transfer.
+        Returns False without changing anything when the block cannot start yet, so it is retried on the next tick
+        instead of skipping a transfer: no free cell to park an xbot that has to make room at a station, a station fence
+        that will not come down, or the PMC rejecting the autodrive command.
         """
 
-        # Pick every parking cell before touching any state, so a block either starts completely or not at all
+        # Work out every move, fence and parking cell before touching any state, so a block either starts completely or not at all
         pushes = self.plan_pushes()
         if pushes is None:
             return False
 
-        xbot_ids = []
-        target_x_positions = []
-        target_y_positions = []
-        
+        block_xbots = [t.xbot_id for t in self.next_transfer_block]
+        moves: dict[int, list[float]] = {}  # xbot id -> autodrive target, in command order
+        planned: list[tuple[TransferType, StationType, StationType | None, list[float]]] = []  # transfer, target, old station, local offset
+
         for transfer in self.next_transfer_block:
-            
-            
             phone = next((p for p in current_order.phones if p.serial_nr == transfer.phone_serial), None)
             if(phone is None):
                 self.get_logger().error(f'Phone {transfer.phone_serial} not found in order {current_order.order_nr}.')
@@ -852,73 +856,101 @@ class Planner(Node):
                 self.get_logger().error(f'Target station {transfer.to_station} not found for transfer of phone {phone.serial_nr} in order {current_order.order_nr}.')
                 continue
             
-            if(target_station.xbot_id is not None and target_station.xbot_id != transfer.xbot_id and target_station.xbot_id not in [t.xbot_id for t in self.next_transfer_block]):
-                if target_station.status == Station.IDLE:
-                    cell = pushes[target_station.xbot_id]  # plan_pushes picked a cell for every xbot this branch moves
-                    self.get_logger().info(f"Xbot {target_station.xbot_id} at Station detected, moving out of the way to ({cell[0]:.3f}, {cell[1]:.3f})")
-                    xbot_ids.append(target_station.xbot_id)
-                    target_x_positions.append(cell[0])
-                    target_y_positions.append(cell[1])
-                    self.remove_station_fence(target_station.station_id)
-                else:
-                    self.get_logger().error(f'Target station {transfer.to_station} is occupied by xbot {target_station.xbot_id}, cannot move phone {phone.serial_nr} in order {current_order.order_nr}.')
+            occupant = target_station.xbot_id
+            if occupant is not None and occupant != transfer.xbot_id and occupant not in block_xbots:
+                if self.xbot_to_push(transfer, target_station) is None:
+                    self.get_logger().error(f'Target station {transfer.to_station} is occupied by xbot {occupant}, cannot move phone {phone.serial_nr} in order {current_order.order_nr}.')
                     continue
-                
-            # The autodriver only brings the xbot to the station centre. get_arrived_unfinished_transfers rotates it there and
-            # then drives it to the local position, using the station rotation at that moment
-            transfer.local_offset = list(local_postion)
-            transfer.approach = TransferType.APPROACH_CENTRE
+                if occupant not in moves:
+                    cell = pushes[occupant]  # plan_pushes picked a cell for every xbot that has to make room
+                    self.get_logger().info(f"Xbot {occupant} at Station detected, moving out of the way to ({cell[0]:.3f}, {cell[1]:.3f})")
+                    moves[occupant] = list(cell)
 
-            xbot_ids.append(transfer.xbot_id)
-            target_x_positions.append(target_station.position[0])
-            target_y_positions.append(target_station.position[1])
+            moves[transfer.xbot_id] = list(target_station.position)
+            planned.append((transfer, target_station, old_station, list(local_postion)))
 
-            transfer.state = TransferType.MOVING
-            
-            self.active_transfers.append(transfer)
-            self.update_new_phones_state(current_order)
-            
-            if old_station is not None:
-                # The xbot leaves its old station, so that station's fence must come down even when an earlier transfer
-                # in this block already claimed the station (xbots swapping stations), or the xbot is fenced in
-                self.remove_station_fence(old_station.station_id)
-                if old_station.xbot_id == transfer.xbot_id:
-                    old_station.xbot_id = None
-
-            if(target_station.xbot_id is None or target_station.xbot_id != transfer.xbot_id):
-                target_station.xbot_id = transfer.xbot_id
-            
-        
-        if len(xbot_ids) == 0:
+        if len(moves) == 0:
             self.get_logger().info(f'No xbots to move in order {current_order.order_nr}.')
             return True
 
+        # A fence keeps the autodriver away from an xbot working at its station. It comes down only when the xbot behind it
+        # leaves in this block (or nobody is there). An xbot that is still working keeps its fence, even when the plan says
+        # another xbot leaves that station, e.g. one that was pushed off it earlier
+        fences_to_remove = set()
+        for _, target_station, old_station, _ in planned:
+            for station in (target_station, old_station):
+                if station is not None and (station.xbot_id is None or station.xbot_id in moves):
+                    fences_to_remove.add(station.station_id)
+        removed = [self.remove_station_fence(station_id) for station_id in fences_to_remove]  # A list, so every fence is tried
+        if not all(removed):
+            return False  # An xbot would be fenced in or out and autodrive would fail with INVALIDPARAMS, try again next tick
+
+        xbot_ids = list(moves)
+        target_x_positions = [target[0] for target in moves.values()]
+        target_y_positions = [target[1] for target in moves.values()]
+
         self.get_logger().info(f'Triggering autodriver for {len(xbot_ids)} xbots in order {current_order.order_nr}.')
-        for i, xbot_id in enumerate(xbot_ids):
-            self.get_logger().info(f'  XBOT {xbot_id}: target position ({target_x_positions[i]:.3f}, {target_y_positions[i]:.3f})')
-        
-        # Bounded retries: an INVALIDPARAMS will not fix itself, and retrying forever here holds the lock and freezes the node
-        while True:
-            try:
-                pmc.auto_driving_motion_si(len(xbot_ids), pm.ASYNCOPTIONS.MOVEALL, xbot_ids, target_x_positions, target_y_positions, False)
-                break
-            except Exception as e:
-                self.get_logger().error(f'Error occurred while moving xbots : {e}')
-                time.sleep(0.2)
-        else:
-            self.get_logger().error(f'Autodrive failed for xbots {xbot_ids} in order {current_order.order_nr}, giving up on this block.')
+        for xbot_id, target in moves.items():
+            self.get_logger().info(f'  XBOT {xbot_id}: target position ({target[0]:.3f}, {target[1]:.3f})')
+
+        # One attempt per tick: retrying here would hold the lock and freeze the node, and an INVALIDPARAMS does not fix itself
+        try:
+            pmc.auto_driving_motion_si(len(xbot_ids), pm.ASYNCOPTIONS.MOVEALL, xbot_ids, target_x_positions, target_y_positions, False)
+        except Exception as e:
+            self.get_logger().error(f'Autodrive for xbots {xbot_ids} in order {current_order.order_nr} was rejected: {e}. Retrying next tick.', throttle_duration_sec=2.0)
+            return False
+        self.mark_commanded(xbot_ids)
+
+        # The command is accepted, so the block has started: only now update the transfers and station claims
+        for transfer, target_station, old_station, local_offset in planned:
+            # The autodriver only brings the xbot to the station centre. get_arrived_unfinished_transfers rotates it there and
+            # then drives it to the local position, using the station rotation at that moment
+            transfer.local_offset = local_offset
+            transfer.approach = TransferType.APPROACH_CENTRE
+            transfer.state = TransferType.MOVING
+
+            self.active_transfers.append(transfer)
+            self.update_new_phones_state(current_order)
+
+            if old_station is not None and old_station.xbot_id == transfer.xbot_id:
+                old_station.xbot_id = None
+            target_station.xbot_id = transfer.xbot_id
+
         return True
 
-    def remove_station_fence(self, station_id: str) -> None:
-        """Remove the fence of a station's zone, if it has one. Removing a fence that is not built is harmless."""
+    def remove_station_fence(self, station_id: str) -> bool:
+        """Take down the fence of a station's zone. True when the zone is unfenced afterwards (or the station has no zone).
+
+        The PMC answers WRONG_ZONE_STATE both when the fence is already down, which is fine, and when it refuses the change,
+        e.g. while an autodrive is running. So after an error the zone state decides.
+        """
         zone_id = self.station_zones.get(station_id)
         if zone_id is None:
-            return
+            return True
         try:
             pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.REMOVE_FENCE)
-            self.fenced_zones.discard(zone_id)  # Only on success, a failed removal may leave the fence up
+            self.fenced_zones.discard(zone_id)
+            return True
         except Exception as e:
-            self.get_logger().warning(f'Could not remove fence of zone {zone_id} (station {station_id}): {e}')
+            error = e
+
+        try:
+            status = pmc.get_zone_status(zone_id)
+        except Exception as e:
+            self.get_logger().warning(f'Could not remove fence of zone {zone_id} (station {station_id}): {error}. Reading the zone state failed too: {e}', throttle_duration_sec=2.0)
+            return False
+        if status.pmc_rtn == pm.PMCRTN.ALLOK and status.zone_state in (pm.ZONESTATE.ACTIVATED_UNFENCED, pm.ZONESTATE.UNDEFINED):
+            self.fenced_zones.discard(zone_id)
+            return True
+        self.get_logger().warning(f'Could not remove fence of zone {zone_id} (station {station_id}): {error}, zone state {status.zone_state}. Retrying next tick.', throttle_duration_sec=2.0)
+        return False
+
+    def mark_commanded(self, xbot_ids: list[int]) -> None:
+        """Remember that these xbots were just sent a move. They still report IDLE for a moment after the command, so
+        xbots_ready_for_autodrive counts them as moving until their status shows it (or COMMAND_SETTLE_TIME passes)."""
+        now = time.monotonic()
+        for xbot_id in xbot_ids:
+            self.commanded_xbots[xbot_id] = now
 
     def xbot_to_push(self, transfer: TransferType, target_station: StationType) -> int | None:
         """The xbot that has to make room at the transfer's target station, or None if the station is free for it.
@@ -1012,6 +1044,7 @@ class Planner(Node):
             self.get_logger().info(f'  XBOT {xbot_id}: target position ({cell[0]:.3f}, {cell[1]:.3f})')
 
         pmc.auto_driving_motion_si(len(xbot_ids), pm.ASYNCOPTIONS.MOVEALL, xbot_ids, [c[0] for c in targets.values()], [c[1] for c in targets.values()], False)
+        self.mark_commanded(xbot_ids)
         self.parking_targets = targets
 
     def get_non_station_cells(self) -> list[list[float]] | None:
@@ -1129,6 +1162,7 @@ class Planner(Node):
                 local_position = (rot_matix @ np.array(local_position)).tolist()
                 global_position = (np.array(current_station.position) + np.array(local_position) / 1000).tolist()
                 pmc.linear_motion_si(2, current_xbot.xbot_id, pm.POSITIONMODE.ABSOLUTE, pm.LINEARPATHTYPE.DIRECT,global_position[0], global_position[1], 0.0, 50, 100, 0.0)
+                self.mark_commanded([current_xbot.xbot_id])
                 self.local_transfers[i][0].state = TransferType.MOVING
                 continue
             
@@ -1187,12 +1221,14 @@ class Planner(Node):
                 if abs(self.angle_difference(rotation, xbot_rotation)) > 0.1:
                     self.get_logger().info(f'Xbot {xbot_status.xbot_id} is at the centre of station {target_station.station_id} with rotation {xbot_rotation:.1f}°, rotating it to {rotation:.1f}°.', throttle_duration_sec=2.0)
                     pmc.rotary_motion_p2p(2, xbot_status.xbot_id, pm.ROTATIONMODE.NO_ANGLE_WRAP, float(np.radians(rotation)), 50, 100, pm.POSITIONMODE.ABSOLUTE)
+                    self.mark_commanded([xbot_status.xbot_id])
                     continue  # Wait for the rotation before driving to the local position
 
                 transfer.approach = TransferType.APPROACH_LOCAL
                 if not self.at_position(xbot_position, local_target):
                     self.get_logger().info(f'Xbot {xbot_status.xbot_id} is rotated at station {target_station.station_id}, driving to local position ({local_target[0]:.3f}, {local_target[1]:.3f}).')
                     pmc.linear_motion_si(2, xbot_status.xbot_id, pm.POSITIONMODE.ABSOLUTE, pm.LINEARPATHTYPE.DIRECT, local_target[0], local_target[1], 0.0, 50, 100, 0.0)
+                    self.mark_commanded([xbot_status.xbot_id])
                     continue
 
             if not self.at_position(xbot_position, local_target):
@@ -1290,7 +1326,7 @@ class Planner(Node):
             finished_transfers = [t for t in self.active_transfers if t.state == TransferType.DONE]
         
             if self.next_transfer_ready(current_order) and self.xbots_ready_for_autodrive():
-                self.get_logger().info(f'Previous transfers of all xbots in block {self.last_transfer_index} for order {current_order.order_nr} are done.')
+                self.get_logger().info(f'Previous transfers of all xbots in block {self.last_transfer_index} for order {current_order.order_nr} are done.', throttle_duration_sec=2.0)
                 self.active_transfers = [t for t in self.active_transfers if t not in finished_transfers]
                 if self.trigger_autodrive_for_transfer_block(current_order):
                     self.generate_next_transfer_block(current_order)
@@ -1332,7 +1368,14 @@ class Planner(Node):
             s.xbot_id for s in self.stations
             if s.xbot_id is not None and self.station_zones.get(s.station_id) in self.fenced_zones
         }
-        not_idle = [x.xbot_id for x in self.xbots if x.status != pm.XBOTSTATE.XBOT_IDLE and x.xbot_id not in fenced_xbots]
+        # An xbot that was just sent a move counts as moving even while its status still says IDLE. Otherwise the next block
+        # starts a few ticks after the last one, while those xbots drive, and the PMC rejects the fence removal and autodrive
+        now = time.monotonic()
+        self.commanded_xbots = {i: t for i, t in self.commanded_xbots.items() if now - t < self.COMMAND_SETTLE_TIME}
+        not_idle = [
+            x.xbot_id for x in self.xbots
+            if (x.status != pm.XBOTSTATE.XBOT_IDLE or x.xbot_id in self.commanded_xbots) and x.xbot_id not in fenced_xbots
+        ]
         if not_idle:
             self.get_logger().info(f'Waiting for xbots {not_idle} to become idle before the next autodrive.', throttle_duration_sec=2.0)
             return False
@@ -1396,7 +1439,10 @@ class Planner(Node):
         """Handle incoming XBOT status messages."""
         with self._lock:
             self.xbots = msg.xbots
-        
+            for xbot in msg.xbots:
+                if xbot.status != pm.XBOTSTATE.XBOT_IDLE:
+                    self.commanded_xbots.pop(xbot.xbot_id, None)  # The move shows in the status now, it takes over from here
+
     def load_and_match_processes(self):
         try:
             with open('/home/ws/install/flextrix_bringup/share/flextrix_bringup/config/processDescriptions.json', 'r') as f:

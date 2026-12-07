@@ -2,7 +2,7 @@
 <planarmotorconfiguration>
  <sys>
   <series>3</series>
-  <sim>1</sim>
+  <sim>0</sim>
   <XIDMode>0</XIDMode>
   <uOrigin>
    <x>0.000000</x>
@@ -13,38 +13,51 @@
    <isSync>0</isSync>
    <iface>0</iface>
    <dName>0</dName>
-   <nCycles>1</nCycles>
+   <nCycles>4</nCycles>
    <IPAddr>
-    <value>4</value>
-    <value>3</value>
-    <value>2</value>
-    <value>1</value>
+    <value>198</value>
+    <value>0</value>
+    <value>168</value>
+    <value>192</value>
    </IPAddr>
   </fbus>
   <PMCIPConfig>
    <IPAddr>
-    <value>1</value>
-    <value>1</value>
-    <value>1</value>
-    <value>127</value>
+    <value>230</value>
+    <value>100</value>
+    <value>20</value>
+    <value>172</value>
    </IPAddr>
    <Subnet>
     <value>0</value>
-    <value>255</value>
+    <value>254</value>
     <value>255</value>
     <value>255</value>
    </Subnet>
    <Gateway>
     <value>1</value>
-    <value>1</value>
-    <value>1</value>
-    <value>127</value>
+    <value>100</value>
+    <value>20</value>
+    <value>172</value>
    </Gateway>
   </PMCIPConfig>
  </sys>
  <mm>
   <max_mover>5</max_mover>
   <detection_type>-1</detection_type>
+  <detection_list>
+   <value>0</value>
+   <value>2</value>
+   <value>4</value>
+   <value>6</value>
+   <value>8</value>
+   <value>12</value>
+   <value>14</value>
+   <value>16</value>
+   <value>18</value>
+   <value>20</value>
+   <value>22</value>
+  </detection_list>
   <mover_type>
    <value>0</value>
    <value>0</value>
@@ -54,18 +67,18 @@
   </mover_type>
   <home>
    <x>
-    <value>0.120000</value>
-    <value>0.120000</value>
-    <value>0.120000</value>
-    <value>0.120000</value>
-    <value>0.360000</value>
+    <value>0.060000</value>
+    <value>0.000000</value>
+    <value>0.000000</value>
+    <value>0.000000</value>
+    <value>0.000000</value>
    </x>
    <y>
-    <value>0.120000</value>
-    <value>0.360000</value>
-    <value>0.600000</value>
-    <value>0.840000</value>
-    <value>0.120000</value>
+    <value>0.060000</value>
+    <value>0.000000</value>
+    <value>0.000000</value>
+    <value>0.000000</value>
+    <value>0.000000</value>
    </y>
   </home>
  </mm>
@@ -96,11 +109,11 @@
     <z>0.150000</z>
     <rx>0.100000</rx>
     <ry>0.100000</ry>
-    <rz>0.300000</rz>
+    <rz>10.000000</rz>
    </vmax>
   </limit>
   <initOrient>0</initOrient>
-  <emergAcc>10.000000</emergAcc>
+  <emergAcc>20.000000</emergAcc>
  </mc>
  <flw>
   <layout>

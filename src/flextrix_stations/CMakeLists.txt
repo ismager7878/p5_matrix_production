@@ -19,6 +19,8 @@ ament_python_install_package(${PROJECT_NAME})
 install(
   PROGRAMS
     ${PROJECT_NAME}/generic_station_controller.py
+    ${PROJECT_NAME}/KukaC3Driver.py
+    ${PROJECT_NAME}/gripper_interface.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

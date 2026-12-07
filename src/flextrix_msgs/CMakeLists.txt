@@ -34,6 +34,10 @@ set(action_files
 )
 
 
+set(srv_files
+  "srv/PickupCall.srv"
+)
+
 rosidl_generate_interfaces(${PROJECT_NAME}
   ${msg_files}
   ${srv_files}
