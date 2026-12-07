@@ -37,10 +37,12 @@ class StationControllerNode(Node):
         self.declare_parameter('rotation', 0)  # Rotation of the station on the flyway, in degrees
         self.declare_parameter('operation_margins', '')  # Margin values for how much space is needed for the stations sequence of local operations(If it has any), and can either be symetric or defined for each side: Ex. "x_marign,y_margin" or "margin_top, margin_right, margin_bottom, margin_left".
         self.declare_parameter('required_signals', Parameter.Type.STRING_ARRAY)  # Signals that must be present for the station to be considered IDLE, e.g. ['laser']
+        self.declare_parameter('robot_ip', '')  # IP address of the robot, used to connect to the ESP
         self.status = Station()
         
         self.required_signals = self.get_parameter('required_signals').value
         self.status.station_id = self.get_parameter('station_id').value 
+        self.robot_ip = self.get_parameter('robot_ip').value
         
         self.esp_namespace = f'/station_esp/{self.status.station_id}'
         

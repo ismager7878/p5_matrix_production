@@ -23,6 +23,7 @@ def launch_station(context):
     capacity_keys = LaunchConfiguration('capacity_keys').perform(context)
     capacity_values = LaunchConfiguration('capacity_values').perform(context)
     supported_operations = LaunchConfiguration('supported_operations').perform(context)
+    robot_ip = LaunchConfiguration('robot_ip').perform(context)
     
 
     parameters = {
@@ -34,7 +35,8 @@ def launch_station(context):
         'required_signals': json.loads(required_signals),
         'capacity_keys': json.loads(capacity_keys),
         'capacity_values': json.loads(capacity_values),
-        'supported_operations': json.loads(supported_operations)
+        'supported_operations': json.loads(supported_operations),
+        'robot_ip': json.loads(robot_ip),
     }
 
     # The list arguments arrive as JSON strings. ROS can't infer a type for an empty list,
@@ -112,6 +114,11 @@ def generate_launch_description() -> LaunchDescription:
                 'excutable_name',
                 default_value='',
                 description='The name of the station controller node to launch.',
+            ),
+            DeclareLaunchArgument(
+                'robot_ip',
+                default_value='',
+                description='The IP address of the robot, used to connect to the ESP.',
             ),
 
             OpaqueFunction(function=launch_station),

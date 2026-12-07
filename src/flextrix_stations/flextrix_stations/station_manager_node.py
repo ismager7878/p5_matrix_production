@@ -183,12 +183,12 @@ class StationManager(Node):
         capacity_keys = list(msg.max_capacity_keys)
         capacity_values = list(msg.max_capacity_values)
         required_signals = json.dumps(list(required_signals))
-        robot_ip = msg.robot_ip
+        robot_ip = json.dumps(msg.robot_ip)
         
         postion = json.dumps(msg.position)
         rotation = msg.rotation
         
-        cmd = ['ros2', 'launch', self.launch_package, self.launch_file, f'excutable_name:={excutable_name}', f'namespace:={namespace}', f'station_id:={msg.station_identifier}', f'supported_operations:={supported_operations}', f'capacity_keys:={capacity_keys}', f'capacity_values:={capacity_values}', f'cycle_time:={cycle_time}', f'position:={postion}', f'rotation:={rotation}', f'operation_margins:={margins}', f'required_signals:={required_signals}']
+        cmd = ['ros2', 'launch', self.launch_package, self.launch_file, f'excutable_name:={excutable_name}', f'namespace:={namespace}', f'robot_ip:={robot_ip}',f'station_id:={msg.station_identifier}', f'supported_operations:={supported_operations}', f'capacity_keys:={capacity_keys}', f'capacity_values:={capacity_values}', f'cycle_time:={cycle_time}', f'position:={postion}', f'rotation:={rotation}', f'operation_margins:={margins}', f'required_signals:={required_signals}']
         self.get_logger().info(f'Launching station {msg.station_identifier}: {" ".join(cmd)}')
         self.last_spawn[msg.station_identifier] = time.monotonic()
         # Own process group, so kill_station can signal the launch and its nodes together
