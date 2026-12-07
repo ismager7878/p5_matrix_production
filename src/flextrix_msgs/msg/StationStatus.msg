@@ -37,6 +37,8 @@ uint8[] supported_operations
 uint8[] max_capacity_keys
 uint32[] max_capacity_values
 
+string robot_ip
+
 string position
 int16 rotation
 

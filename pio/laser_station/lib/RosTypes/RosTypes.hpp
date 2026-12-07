@@ -58,6 +58,8 @@ namespace RosTypes {
 
         std::vector<SignalDescriptor> signals;
 
+        String robot_ip;
+
         String postion;
         int16_t rotation;
 

@@ -183,6 +183,7 @@ class StationManager(Node):
         capacity_keys = list(msg.max_capacity_keys)
         capacity_values = list(msg.max_capacity_values)
         required_signals = json.dumps(list(required_signals))
+        robot_ip = msg.robot_ip
         
         postion = json.dumps(msg.position)
         rotation = msg.rotation
