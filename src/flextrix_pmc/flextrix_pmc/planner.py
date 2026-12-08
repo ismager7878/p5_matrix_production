@@ -27,6 +27,9 @@ import datetime
 import time
 import json
 import threading
+import uuid
+
+from flextrix_pmc.production_tracker import ProductionTracker
 
 def run_start_up_routine(table_config_path: str, withMasterShip = True) -> bool:
         # connect to PMC
@@ -425,13 +428,17 @@ class TransferType:
         self.locals_ready = False  # Whether local transfers can start (the managing transfer is done)
         self.approach = TransferType.APPROACH_CENTRE
         self.local_offset = [0.0, 0.0]  # Offset of the process position from the station centre, in mm, in station coordinates
+        self.production_id = ''
+        self.operation_record_id = None
+        self.operation_name = process_id
     
   
 class OrderType:
     """Represents an order in the system."""
     
-    def __init__(self, order_nr: int, priority: bool, phones: list[PhoneType]):
+    def __init__(self, order_nr: int, priority: bool, phones: list[PhoneType], production_id: str):
         self.order_nr = order_nr
+        self.production_id = production_id
         self.priority = priority
         self.phones = phones
         
@@ -631,6 +638,12 @@ class OrderType:
             transfer_index += 1  # Increment transfer index for the next transfer
         
         self.status = NewOrder.Feedback.QUEUED
+        for transfer in self.plan:
+            transfer.production_id = self.production_id
+            phone = next((p for p in self.phones if p.serial_nr == transfer.phone_serial), None)
+            process = next((p for p in phone.processes if p.id == transfer.process_id), None) if phone else None
+            if process is not None:
+                transfer.operation_name = process.name
         
         print(f"Plan created for order {self.order_nr} with {len(self.plan)} transfers.")
         
@@ -669,6 +682,7 @@ class Planner(Node):
 
     def __init__(self) -> None:
         super().__init__('planner')
+        self.tracker = ProductionTracker(self.get_logger())
         
         self._lock = threading.Lock()
         
@@ -1073,15 +1087,29 @@ class Planner(Node):
         if process is None:
             self.get_logger().error(f'Process {transfer.process_id} not found for phone {phone.serial_nr} in order {current_order.order_nr}.')
             return False
-        
-        
+
+        transfer.production_id = current_order.production_id
+        transfer.operation_name = process.name
+        transfer.operation_record_id = self.tracker.start_operation(
+            current_order.production_id,
+            phone.serial_nr,
+            station_id,
+            process.id,
+            process.name,
+        )
 
         client = self.station_clients.get(station_id)
         if client is None:
             self.get_logger().error(f'No action client for station {station_id}.')
+            self.tracker.finish_operation(
+                transfer.operation_record_id, False, 'No action client'
+            )
             return False
         if not client.server_is_ready():
             self.get_logger().error(f'Action server of station {station_id} is not available.')
+            self.tracker.finish_operation(
+                transfer.operation_record_id, False, 'Station action server unavailable'
+            )
             return False
 
         goal = ActivateStation.Goal()
@@ -1098,6 +1126,9 @@ class Planner(Node):
         goal_handle = future.result()
         if not goal_handle.accepted:
             self.get_logger().error(f'Station {station_id} rejected {transfer.process_id}.')
+            self.tracker.finish_operation(
+                transfer.operation_record_id, False, 'Station rejected operation'
+            )
             return
 
         with self._lock:
@@ -1109,6 +1140,7 @@ class Planner(Node):
         result = future.result().result
         if not result.success:
             self.get_logger().error(f'Station {station_id} failed {transfer.process_id}: {result.message} (code {result.code})')
+            self.tracker.finish_operation(transfer.operation_record_id, False, result.message)
             return
     
         with self._lock:
@@ -1116,6 +1148,7 @@ class Planner(Node):
                 transfer.locals_ready = True
             else:
                 transfer.state = TransferType.DONE
+        self.tracker.finish_operation(transfer.operation_record_id, True, result.message)
         self.get_logger().info(f'Station {station_id} finished {transfer.process_id}: {result.message}', )
 
     def update_local_transfers(self, current_order: OrderType) -> None:
@@ -1264,6 +1297,7 @@ class Planner(Node):
             if process is not None and process.index == Station.UNLOAD_PHONE and phone in order.processing:
                 order.processing.remove(phone)
                 order.finished.append(phone)
+                self.tracker.finish_phone(order.production_id, phone.serial_nr)
         self.active_transfers = [t for t in self.active_transfers if t.state != TransferType.DONE]
         
     def finish_order_if_done(self, order: OrderType) -> bool:
@@ -1273,6 +1307,9 @@ class Planner(Node):
             return False
 
         self.get_logger().info(f'Order {order.order_nr} has completed all transfers.')
+        self.tracker.finish_order(
+            order.production_id, True, 'Production completed successfully'
+        )
         self.orders.pop(0)
         self.last_transfer_index = -1
         return True
@@ -1288,6 +1325,7 @@ class Planner(Node):
             
             if(current_order.status == NewOrder.Feedback.QUEUED):
                 current_order.status = NewOrder.Feedback.EXECUTING
+                self.tracker.start_order_execution(current_order.production_id)
                 
             if(current_order.status != NewOrder.Feedback.EXECUTING):
                 return
@@ -1575,6 +1613,8 @@ class Planner(Node):
                 )
 
                 generate_grid = True
+
+            self.tracker.record_station_status(msg.station_id, msg.status, msg.cycle_time)
                 
         if generate_grid:
             self.generate_non_station_grid()
@@ -1596,11 +1636,14 @@ class Planner(Node):
     def execute_callback(self, goal_handle: ServerGoalHandle) -> NewOrder.Result:
         
         order_nr = goal_handle.request.order.order_nr
+        production_id = uuid.uuid4().hex
+        self.tracker.start_order(order_nr, goal_handle.request.order.phones, production_id)
         try:
             order: OrderType = OrderType(
                 order_nr=order_nr,
                 priority=goal_handle.request.order.is_priority,
-                phones=[PhoneType(phone, self.processes) for phone in goal_handle.request.order.phones]
+                phones=[PhoneType(phone, self.processes) for phone in goal_handle.request.order.phones],
+                production_id=production_id,
             )
             
             self.get_logger().info(f'Planning order {order.order_nr} with {len(order.phones)} phones.')
@@ -1608,6 +1651,7 @@ class Planner(Node):
         except (RuntimeError, ValueError) as e:
             # ValueError: unknown colour or not enough station capacity, RuntimeError: planning stalled
             self.get_logger().error(str(e))
+            self.tracker.finish_order(production_id, False, str(e))
             goal_handle.abort()
             return self.fail(goal_handle, None, str(e))  # order may not exist if building it failed
         
@@ -1616,6 +1660,7 @@ class Planner(Node):
 
         with self._lock:
             self.orders.append(order)
+        self.tracker.set_order_queued(production_id)
             
         return self.monitor_order(order.order_nr, goal_handle)
     
@@ -1697,6 +1742,7 @@ def main(args: list[str] | None = None) -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        node.tracker.close()
         node.destroy_node()
         rclpy.try_shutdown()
 

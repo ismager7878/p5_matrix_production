@@ -1,7 +1,12 @@
+#!/usr/bin/env python3
 import logging
 import threading
 from socket import create_connection, socket
 from typing import TextIO
+
+import rclpy
+from rclpy.node import Node
+from std_srvs.srv import SetBool
 
 ESP_IP = "172.20.100.167"
 PORT = 9001
@@ -141,3 +146,72 @@ class GripperInterface:
         with cls._lock:
             cls._startup_open_attempted = False
             cls._close_connection_locked()
+
+
+class GripperServiceNode(Node):
+    """Serve gripper commands while owning the ESP connection."""
+
+    def __init__(self) -> None:
+        """Create one SetBool service for each gripper."""
+        super().__init__("gripper_interface")
+        self.grippers = GripperInterface()
+        self.service_list = [
+            self.create_service(
+                SetBool,
+                f"/gripper_{gripper_id}/set",
+                lambda request, response, gripper_id=gripper_id: self._set_gripper(
+                    gripper_id, request, response
+                ),
+            )
+            for gripper_id in (1, 2, 3)
+        ]
+
+    def _set_gripper(
+        self,
+        gripper_id: int,
+        request: SetBool.Request,
+        response: SetBool.Response,
+    ) -> SetBool.Response:
+        operation = "close" if request.data else "open"
+        try:
+            if request.data:
+                replies = self.grippers.close_gripper(gripper_id)
+            else:
+                replies = self.grippers.open_gripper(gripper_id)
+        except (OSError, UnicodeError, ValueError) as error:
+            response.success = False
+            response.message = str(error)
+            self.get_logger().error(
+                f"Failed to {operation} gripper {gripper_id}: {error}"
+            )
+            return response
+
+        response.success = True
+        response.message = (
+            f"{operation} command acknowledged: "
+            f"{replies[0]} | {replies[1]}"
+        )
+        return response
+
+    def destroy_node(self):
+        """Close the shared ESP socket before destroying the ROS node."""
+        GripperInterface.disconnect()
+        super().destroy_node()
+
+
+def main(args=None) -> None:
+    """Run the gripper service node."""
+    rclpy.init(args=args)
+    node = GripperServiceNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()

@@ -13,6 +13,10 @@
       <p class="tablebar-sub" id="table-meta">Waiting for data&hellip;</p>
     </div>
     <div class="tablebar-actions">
+      <nav class="app-tabs" role="tablist" aria-label="Dashboard views">
+        <button type="button" class="tab-button active" id="live-tab" role="tab" aria-selected="true" aria-controls="live-view">Live</button>
+        <button type="button" class="tab-button" id="production-tab" role="tab" aria-selected="false" aria-controls="production-view">Production KPIs</button>
+      </nav>
       <button type="button" class="btn primary" id="new-order-btn">New order</button>
       <div class="tablebar-status" id="table-status">
         <span class="dot" id="table-dot"></span>
@@ -22,14 +26,48 @@
   </header>
 
   <main>
-    <h2 class="section-title">Orders</h2>
-    <section class="orders" id="orders">
-      <p class="empty" id="orders-empty">No orders submitted yet.</p>
+    <section id="live-view" role="tabpanel" aria-labelledby="live-tab">
+      <h2 class="section-title">Orders</h2>
+      <section class="orders" id="orders">
+        <p class="empty" id="orders-empty">No orders submitted yet.</p>
+      </section>
+
+      <h2 class="section-title">Xbots</h2>
+      <section class="fleet" id="fleet">
+        <p class="empty" id="fleet-empty">No xbots detected yet.</p>
+      </section>
     </section>
 
-    <h2 class="section-title">Xbots</h2>
-    <section class="fleet" id="fleet">
-      <p class="empty" id="fleet-empty">No xbots detected yet.</p>
+    <section id="production-view" role="tabpanel" aria-labelledby="production-tab" hidden>
+      <div class="production-heading">
+        <div>
+          <h2 class="section-title">Production performance</h2>
+          <p class="production-note">Lead time runs from order submission to completion. OEE is an observed estimate based on station availability, ideal-cycle performance, and operation quality.</p>
+        </div>
+        <button type="button" class="btn" id="production-refresh">Refresh</button>
+      </div>
+      <p class="production-error" id="production-error" role="status" hidden></p>
+      <section class="kpi-grid" id="kpi-grid" aria-label="Production KPIs"></section>
+
+      <h2 class="section-title">Station performance</h2>
+      <div class="table-scroll">
+        <table class="production-table">
+          <thead>
+            <tr>
+              <th>Station</th><th>Status</th><th>Ideal cycle</th><th>Avg cycle</th>
+              <th>Operations</th><th>Availability</th><th>Performance</th><th>Quality</th><th>OEE</th>
+            </tr>
+          </thead>
+          <tbody id="station-rows">
+            <tr><td colspan="9" class="empty">No station data recorded yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 class="section-title production-orders-title">Order production history</h2>
+      <section class="production-orders" id="production-orders">
+        <p class="empty">No production history recorded yet.</p>
+      </section>
     </section>
   </main>
 
