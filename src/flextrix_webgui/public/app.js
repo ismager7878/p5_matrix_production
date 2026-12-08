@@ -470,3 +470,232 @@ function renderOrders() {
 // keep the "updated Xs ago" labels ticking between feedback messages
 setInterval(renderOrders, POLL_MS);
 
+// ---------------------------------------------------------------------------
+// Persisted production dashboard
+// ---------------------------------------------------------------------------
+
+const KPI_API = 'http://localhost:9010/api/production';
+const liveTab = document.getElementById('live-tab');
+const productionTab = document.getElementById('production-tab');
+const liveView = document.getElementById('live-view');
+const productionView = document.getElementById('production-view');
+const productionError = document.getElementById('production-error');
+const kpiGrid = document.getElementById('kpi-grid');
+const stationRows = document.getElementById('station-rows');
+const productionOrders = document.getElementById('production-orders');
+let loadingProduction = false;
+
+function selectView(view) {
+  const showProduction = view === 'production';
+  liveView.hidden = showProduction;
+  productionView.hidden = !showProduction;
+  liveTab.classList.toggle('active', !showProduction);
+  productionTab.classList.toggle('active', showProduction);
+  liveTab.setAttribute('aria-selected', String(!showProduction));
+  productionTab.setAttribute('aria-selected', String(showProduction));
+  if (showProduction) loadProductionData();
+}
+
+liveTab.addEventListener('click', () => selectView('live'));
+productionTab.addEventListener('click', () => selectView('production'));
+document.getElementById('production-refresh').addEventListener('click', loadProductionData);
+
+function formatDuration(seconds) {
+  if (seconds == null || !Number.isFinite(Number(seconds))) return '—';
+  const value = Math.max(0, Math.round(Number(seconds)));
+  if (value < 60) return `${value}s`;
+  const minutes = Math.floor(value / 60);
+  const remainingSeconds = value % 60;
+  if (minutes < 60) return `${minutes}m ${remainingSeconds}s`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours}h ${minutes % 60}m`;
+}
+
+function formatPercent(value) {
+  return value == null || !Number.isFinite(Number(value)) ? '—' : `${Number(value).toFixed(1)}%`;
+}
+
+function formatTimestamp(seconds) {
+  if (seconds == null) return '—';
+  return new Date(Number(seconds) * 1000).toLocaleString();
+}
+
+function addKpi(label, value, caption = '') {
+  const card = document.createElement('article');
+  card.className = 'kpi-card';
+  const title = document.createElement('span');
+  title.className = 'kpi-label';
+  title.textContent = label;
+  const metric = document.createElement('strong');
+  metric.className = 'kpi-value';
+  metric.textContent = value;
+  card.append(title, metric);
+  if (caption) {
+    const note = document.createElement('span');
+    note.className = 'kpi-caption';
+    note.textContent = caption;
+    card.append(note);
+  }
+  kpiGrid.appendChild(card);
+}
+
+function renderKpis(summary) {
+  kpiGrid.replaceChildren();
+  addKpi('Orders completed', String(summary.orders_completed), `${summary.orders_active} active · ${summary.orders_failed} failed`);
+  addKpi('Order success rate', formatPercent(summary.success_rate_percent), 'Completed / terminal orders');
+  addKpi('Phones completed', `${summary.phones_completed} / ${summary.phones_total}`, 'Finished phone units');
+  addKpi('Average lead time', formatDuration(summary.average_lead_time_seconds), 'Submission to completion');
+  addKpi('Makespan', formatDuration(summary.makespan_seconds), 'First submitted to latest completed order');
+  addKpi('Average operation cycle', formatDuration(summary.average_operation_cycle_time_seconds), `${summary.operations_completed} operations completed`);
+}
+
+function makeTableCell(value) {
+  const cell = document.createElement('td');
+  cell.textContent = value;
+  return cell;
+}
+
+function renderStations(stations) {
+  stationRows.replaceChildren();
+  if (stations.length === 0) {
+    const row = document.createElement('tr');
+    const cell = makeTableCell('No station data recorded yet.');
+    cell.colSpan = 9;
+    cell.className = 'empty';
+    row.appendChild(cell);
+    stationRows.appendChild(row);
+    return;
+  }
+
+  for (const station of stations) {
+    const row = document.createElement('tr');
+    row.append(
+      makeTableCell(station.station_id),
+      makeTableCell(station.state),
+      makeTableCell(formatDuration(station.cycle_time_seconds)),
+      makeTableCell(formatDuration(station.average_cycle_time_seconds)),
+      makeTableCell(`${station.operations_completed}/${station.operations_total} (${station.operations_failed} failed)`),
+      makeTableCell(formatPercent(station.availability_percent)),
+      makeTableCell(formatPercent(station.performance_percent)),
+      makeTableCell(formatPercent(station.quality_percent)),
+      makeTableCell(formatPercent(station.oee_percent)),
+    );
+    stationRows.appendChild(row);
+  }
+}
+
+function addDetailList(container, title, rows, emptyMessage, formatRow) {
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = `${title} (${rows.length})`;
+  details.appendChild(summary);
+  const list = document.createElement('ul');
+  list.className = 'production-detail-list';
+  if (rows.length === 0) {
+    const item = document.createElement('li');
+    item.className = 'production-detail-muted';
+    item.textContent = emptyMessage;
+    list.appendChild(item);
+  } else {
+    for (const row of rows) {
+      const item = document.createElement('li');
+      for (const value of formatRow(row)) {
+        const part = document.createElement('span');
+        part.textContent = value;
+        item.appendChild(part);
+      }
+      list.appendChild(item);
+    }
+  }
+  details.appendChild(list);
+  container.appendChild(details);
+}
+
+function renderProductionOrders(orders) {
+  productionOrders.replaceChildren();
+  if (orders.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = 'No production history recorded yet.';
+    productionOrders.appendChild(empty);
+    return;
+  }
+
+  for (const order of orders) {
+    const card = document.createElement('article');
+    card.className = `production-order ${order.status}`;
+
+    const heading = document.createElement('div');
+    heading.className = 'production-order-head';
+    const title = document.createElement('span');
+    title.className = 'production-order-title';
+    title.textContent = `Order ${order.order_nr} · ${order.phone_count} phone${order.phone_count === 1 ? '' : 's'}`;
+    const status = document.createElement('span');
+    status.className = 'production-order-status';
+    status.textContent = `${order.status} · ${order.id.slice(0, 8)}`;
+    heading.append(title, status);
+    card.appendChild(heading);
+
+    const metadata = document.createElement('div');
+    metadata.className = 'production-order-meta';
+    for (const [label, value] of [
+      ['Submitted', formatTimestamp(order.submitted_at)],
+      ['Production started', formatTimestamp(order.started_at)],
+      ['Completed', formatTimestamp(order.completed_at)],
+      ['Lead time', formatDuration(order.lead_time_seconds)],
+    ]) {
+      const field = document.createElement('span');
+      const key = document.createElement('b');
+      key.textContent = `${label}: `;
+      field.append(key, document.createTextNode(value));
+      metadata.appendChild(field);
+    }
+    if (order.message) {
+      const message = document.createElement('span');
+      message.textContent = order.message;
+      metadata.appendChild(message);
+    }
+    card.appendChild(metadata);
+
+    addDetailList(card, 'Phones', order.phones, 'No phone records', (phone) => [
+      phone.serial,
+      phone.variant,
+      phone.status,
+    ]);
+    addDetailList(card, 'Operations', order.operations, 'No station operations recorded', (operation) => [
+      `${formatTimestamp(operation.started_at)} → ${formatTimestamp(operation.completed_at)}`,
+      `${operation.station_id} · ${operation.operation_name}`,
+      `${operation.status}${operation.duration_seconds == null ? '' : ` · ${formatDuration(operation.duration_seconds)}`}`,
+    ]);
+    productionOrders.appendChild(card);
+  }
+}
+
+async function loadProductionData() {
+  if (loadingProduction) return;
+  loadingProduction = true;
+  try {
+    const [summary, stations, orders] = await Promise.all([
+      fetch(`${KPI_API}/summary`, { cache: 'no-store' }),
+      fetch(`${KPI_API}/stations`, { cache: 'no-store' }),
+      fetch(`${KPI_API}/orders`, { cache: 'no-store' }),
+    ]);
+    for (const response of [summary, stations, orders]) {
+      if (!response.ok) throw new Error(`KPI API returned ${response.status}`);
+    }
+    renderKpis(await summary.json());
+    renderStations(await stations.json());
+    renderProductionOrders(await orders.json());
+    productionError.hidden = true;
+  } catch (error) {
+    productionError.textContent = `Production data unavailable: ${error.message}`;
+    productionError.hidden = false;
+  } finally {
+    loadingProduction = false;
+  }
+}
+
+setInterval(() => {
+  if (!productionView.hidden) loadProductionData();
+}, 5000);
+
