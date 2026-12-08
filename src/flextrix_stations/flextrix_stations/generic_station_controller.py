@@ -13,6 +13,8 @@ from flextrix_msgs.msg import Station, StationStatus, SignalDescriptor, SignalDe
 from flextrix_msgs.action import ActivateStation
 from rcl_interfaces.msg import ParameterType, ParameterValue
 from threading import Lock
+import json
+import os
 
 
 class StationControllerNode(Node):
@@ -40,9 +42,14 @@ class StationControllerNode(Node):
         self.declare_parameter('robot_ip', '')  # IP address of the robot, used to connect to the ESP
         self.status = Station()
         
-        self.required_signals = self.get_parameter('required_signals').value
+        try:
+            self.required_signals = list(self.get_parameter('required_signals').value)
+        except ParameterUninitializedException:  # The launch file leaves it out when empty
+            self.required_signals = []
         self.status.station_id = self.get_parameter('station_id').value 
         self.robot_ip = self.get_parameter('robot_ip').value
+        
+        self.config_path = '/home/ws/src/flextrix_stations/config/station_controllers.json'
         
         self.esp_namespace = f'/station_esp/{self.status.station_id}'
         
@@ -85,6 +92,7 @@ class StationControllerNode(Node):
     
         self.status.capacity_keys = capacity_keys
         self.status.capacity_values = capacity_values
+
         
         self.timer = self.create_timer(0.1, self.publish_message, callback_group=self.callback_group)
         self.action_server = ActionServer(
@@ -133,6 +141,27 @@ class StationControllerNode(Node):
         self.status_pub.publish(self.status)
         pass
 
+    def load_robot_config(self) -> dict:
+        """Load the robot configuration from a JSON file."""
+        if not os.path.exists(self.config_path):
+            self.get_logger().error(f"Robot config file not found: {self.config_path}")
+            return {}
+        with open(self.config_path, 'r') as f:
+            try:
+                config = json.load(f)
+                robot_configs = config.get('robot_configs', {})
+                self.get_logger().info(f"Robot configs: {robot_configs}")
+                self.get_logger().info(f"Example robot config: {robot_configs[0].get('robot_ip')}")
+                robot = next((r for r in robot_configs if r.get('robot_ip') == self.robot_ip), None)
+                if robot is None:
+                    self.get_logger().error(f"No robot config found for IP {self.robot_ip} in {self.config_path}")
+                    return {}
+                self.get_logger().info(f"Loaded robot config for IP {self.robot_ip} from {self.config_path}")
+                return robot
+            except json.JSONDecodeError as e:
+                self.get_logger().error(f"Error decoding robot config JSON: {e}")
+                return {}
+        
         
     def execute_callback(self, goal_handle) -> ActivateStation.Result:
 

@@ -12,6 +12,7 @@ import time
 import json
 from rclpy.executors import MultiThreadedExecutor
 from KukaC3Driver import KukaMatrixRobot
+import os
 
 
 
@@ -20,7 +21,7 @@ class LoadUnloadStationController(StationControllerNode):
     def __init__(self) -> None:
         super().__init__('loading_unload_station_controller')
         
-        self.execution_function = self.laser_execute_callback
+        self.execution_function = self.load_unload_execute_callback
         self.esp_callback_function = self.esp_read
         
         self.cover_detected = False
@@ -36,12 +37,27 @@ class LoadUnloadStationController(StationControllerNode):
         self.MAX_Z = 3
         
         self.unloaded_index = 0
-    
+        
+        self.robot_config = self.load_robot_config()
+        
+        self.robot_ip = self.robot_config.get('robot_ip', None)
+        if self.robot_ip is None:
+            self.get_logger().error("Robot IP not found in robot configuration.")
+            return
+        
+        self.robot_port = self.robot_config.get('robot_port', None)
+        if self.robot_port is None and isinstance(self.robot_port, int):
+            self.get_logger().error("Robot port not found in robot configuration.")
+            return
+        
+        self.robot_gripper_id = self.robot_config.get('gripper_id', None)
+        if self.robot_gripper_id is None and isinstance(self.robot_gripper_id, int):
+            self.get_logger().error("Robot gripper ID not found in robot configuration.")
+            return
+
         self.servo_op_name_dict: dict[int, str] = {}
         self.tf_name_op_dict: dict[str, int] = {}
-        self.generate_op_name_dicts()
-        
-          
+        self.generate_op_name_dicts()  
         
     def generate_op_name_dicts(self) -> None:
         for i in range(0, 4):
@@ -93,8 +109,16 @@ class LoadUnloadStationController(StationControllerNode):
             self.get_logger().info(f"Light intensity drop detected: {light_intensity} (base: {self.base_light_intensity})")
             self.cover_detected = True
         
+    def run_robot_program(self, program_number: int) -> None:
+        if self.robot_ip is None or self.robot_port is None or self.robot_gripper_id is None:
+            self.get_logger().error("Robot configuration is incomplete. Cannot run robot program.")
+            return
+        
+        with KukaMatrixRobot(self.robot_ip, port=self.robot_port, gripper_id=self.robot_gripper_id) as robot:
+            robot.run_program(program_number)
+            self.get_logger().info(f"Robot program {program_number} executed. Status: {robot.status()}")
 
-    def laser_execute_callback(self, goal_handle):
+    def load_unload_execute_callback(self, goal_handle):
         
         params = json.loads(goal_handle.request.parameters)
         
@@ -151,13 +175,9 @@ class LoadUnloadStationController(StationControllerNode):
             self.get_logger().info("Cover detected, continuing...")
             
             if op_num // 10 == 1:
-                with KukaMatrixRobot("172.20.100.14", port=7001, gripper_id=3) as robot:
-                    robot.run_program(1)
-                    print(robot.status())
+                self.run_robot_program(1)
             elif op_num // 10 == 2:
-                with KukaMatrixRobot("172.20.100.14", port=7001, gripper_id=3) as robot:
-                    robot.run_program(2)
-                    print(robot.status())
+                self.run_robot_program(2)
         
         
     def unload(self):
@@ -178,7 +198,11 @@ class LoadUnloadStationController(StationControllerNode):
         self.unloaded_index += 1
         self.get_logger().info(f"Unloading at position: x={x}, y={y}, z={z}")
         
-        with KukaMatrixRobot("172.20.100.14", port=7001, gripper_id=3) as robot:
+        if self.robot_ip is None or self.robot_port is None or self.robot_gripper_id is None:
+            self.get_logger().error("Robot configuration is incomplete. Cannot unload.")
+            return
+        
+        with KukaMatrixRobot(self.robot_ip, port=self.robot_port, gripper_id=self.robot_gripper_id) as robot:
             robot.palletize(x, y, z)
             print(robot.status())
         

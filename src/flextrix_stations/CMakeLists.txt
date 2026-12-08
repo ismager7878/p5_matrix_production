@@ -31,6 +31,13 @@ install (
   RENAME  loading_unload_station_controller
 )
 
+install (
+  PROGRAMS
+    ${PROJECT_NAME}/pcb_robot_station_controller.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME pcb_robot_station_controller
+)
+
 
 install (
   PROGRAMS

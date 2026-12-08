@@ -1,4 +1,22 @@
 {
+    "robot_configs": [
+        {
+            "robot_ip": "172.20.100.14",
+            "robot_port": 7001,
+            "gripper_id": 3
+        },
+        {
+            "robot_ip": "172.20.100.16",
+            "robot_port": 7000,
+            "gripper_id": 1
+        },
+        {
+            "robot_ip": "172.20.100.15",
+            "robot_port": 7000,
+            "gripper_id": 2
+        }
+    ],
+
     "controllers": [
         {
             "name": "LaserStationController",
@@ -38,9 +56,9 @@
             ]
         },
         {
-            "name": "RobotPCBStationController",
-            "excutable_name": "robot_pcb_station_controller",
-            "namespace": "robot_pcb_station",
+            "name": "PCBRobotStationController",
+            "excutable_name": "pcb_robot_station_controller",
+            "namespace": "pcb_robot_station",
             "cycle_time": 3.0,
             "required_signals": []
         }

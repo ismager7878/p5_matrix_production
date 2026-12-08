@@ -41,7 +41,7 @@ def launch_station(context):
 
     # The list arguments arrive as JSON strings. ROS can't infer a type for an empty list,
     # so empty ones are left out and the controller falls back to its default.
-    for name in ('capacity_keys', 'capacity_values'):
+    for name in ('capacity_keys', 'capacity_values', 'required_signals', 'supported_operations'):
         if not parameters[name]:
             del parameters[name]
 
