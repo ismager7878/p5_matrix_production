@@ -3,18 +3,23 @@
   "http": { "port": 9001, "sse": true, "cors": true },
   "expose": {
     "publish": { 
-      "/station_esp/a401326602484881b0a2dae3b7a99bff/status": "flextrix_msgs/msg/StationStatus",
+      "/station_esp/a401326602484881b0a2dae3b7a99bff/status": "flextrix_msgs/msg/StationStatus", 
       "/station_esp/a0d09e1379734fd6a2ec5d9eb5d99afb/status": "flextrix_msgs/msg/StationStatus",
       "/station_esp/b522df9f23b14399aab9b4956ef70699/status": "flextrix_msgs/msg/StationStatus",
-      "/station_esp/f2fa94549a1e453ea0e75469dfe790a3/status": "flextrix_msgs/msg/StationStatus"
+      "/station_esp/f2fa94549a1e453ea0e75469dfe790a3/status": "flextrix_msgs/msg/StationStatus",
+      "/station_esp/dc2d6f69181349889ed3a923d17f3ee6/status": "flextrix_msgs/msg/StationStatus",
+      "/station_esp/f87a130da1534ef69fb34dc37778b195/status": "flextrix_msgs/msg/StationStatus"
     },
     "subscribe": { 
       "/station_esp/a401326602484881b0a2dae3b7a99bff/cmd": "flextrix_msgs/msg/SignalDescriptorArray",
       "/station_esp/a0d09e1379734fd6a2ec5d9eb5d99afb/cmd": "flextrix_msgs/msg/SignalDescriptorArray",
       "/station_esp/b522df9f23b14399aab9b4956ef70699/cmd": "flextrix_msgs/msg/SignalDescriptorArray",
       "/station_esp/f2fa94549a1e453ea0e75469dfe790a3/cmd": "flextrix_msgs/msg/SignalDescriptorArray",
+      "/station_esp/dc2d6f69181349889ed3a923d17f3ee6/cmd": "flextrix_msgs/msg/SignalDescriptorArray",
+      "/station_esp/f87a130da1534ef69fb34dc37778b195/cmd": "flextrix_msgs/msg/SignalDescriptorArray",
       "/pmc_status": "flextrix_msgs/msg/PmcStatus",
-      "/xbot_status": "flextrix_msgs/msg/XbotStatusArray"
+      "/xbot_status": "flextrix_msgs/msg/XbotStatusArray",
+      "/station_overview": "std_msgs/msg/String"
     },
     "action": {
       "/new_order": "flextrix_msgs/action/NewOrder"
