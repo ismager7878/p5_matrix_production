@@ -248,8 +248,8 @@ class ProductionTracker:
                        SUM(status = 'completed') AS completed,
                        SUM(status = 'failed') AS failed,
                        SUM(status IN ('planning', 'queued', 'running')) AS active,
-                       AVG(CASE WHEN status = 'completed'
-                                THEN completed_at - submitted_at END) AS avg_lead_time,
+                       AVG(CASE WHEN status = 'completed' AND started_at IS NOT NULL
+                                THEN completed_at - started_at END) AS avg_lead_time,
                        MIN(CASE WHEN status IN ('completed', 'failed')
                                 THEN submitted_at END) AS first_submitted,
                        MAX(CASE WHEN status IN ('completed', 'failed')
@@ -392,8 +392,9 @@ class ProductionTracker:
                 result.append({
                     **dict(order),
                     'lead_time_seconds': (
-                        order['completed_at'] - order['submitted_at']
-                        if order['completed_at'] is not None else None
+                        order['completed_at'] - order['started_at']
+                        if order['completed_at'] is not None and order['started_at'] is not None
+                        else None
                     ),
                     'phones': [dict(phone) for phone in phones],
                     'operations': [

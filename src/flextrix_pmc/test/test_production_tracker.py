@@ -6,6 +6,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 from urllib.request import urlopen
 
 from flextrix_pmc.production_tracker import ProductionTracker
@@ -62,6 +63,22 @@ class ProductionTrackerTest(unittest.TestCase):
         self.assertEqual(station['operations_completed'], 1)
         self.assertIsNotNone(station['oee_percent'])
         self.assertGreaterEqual(station['oee_percent'], 0)
+
+    def test_order_lead_time_excludes_time_before_production_starts(self):
+        """Lead time begins at production execution, not order submission."""
+        phone = SimpleNamespace(serial_nr='phone-queued', variant_identifier='blue-white')
+        with patch(
+            'flextrix_pmc.production_tracker.time.time', side_effect=[100.0, 200.0, 300.0]
+        ):
+            production_id = self.tracker.start_order(15, [phone], 'order-queued')
+            self.tracker.set_order_queued(production_id)
+            self.tracker.start_order_execution(production_id)
+            self.tracker.finish_order(production_id, True)
+
+        order = self.tracker.orders()[0]
+        summary = self.tracker.summary()
+        self.assertEqual(order['lead_time_seconds'], 100.0)
+        self.assertEqual(summary['average_lead_time_seconds'], 100.0)
 
     def test_failed_orders_are_counted_in_success_rate(self):
         """Failed orders reduce success rate and remain in operation history."""
