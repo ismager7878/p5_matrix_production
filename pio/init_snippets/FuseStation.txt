@@ -1,0 +1,22 @@
+const char* STATION_ID = "dc2d6f69181349889ed3a923d17f3ee6";
+
+const std::vector<RosTypes::Operation> supported_operations = {
+  RosTypes::MOUNT_FUSE
+};
+const String CONTROLLER_NAME = "FuseStationController";
+
+const String ROBOT_IP = "";
+
+const int16_t STATION_ROTATION = 90; // Range is between -180 and 180 degrees, where 0 is the default orientation of the station
+const String STATION_POSITION = "3,2"; // The position of the flyway which the operation is performed. 0,0 is the bottom left flyway
+
+// NOTE: For infite capacity, leave the corresponding entry in MAX_CAPACITY_KEYS empty. The controller will treat it as unlimited capacity for that operation.
+const std::vector<uint8_t> MAX_CAPACITY_KEYS = {RosTypes::MOUNT_FUSE}; // Identifiers for the CAPACITY_VALUES array
+const std::vector<uint32_t> MAX_CAPACITY_VALUES = {60}; // Corresponding values to the operations in CAPACITY_KEYS, indicating the capacity for each operation
+
+
+// PinMapElement: {name, pin, direction, type}
+// Supported pin types: SERVO, DIST_SENSOR, ON_OFF, ADC_READ, TF_SENSOR Pin{SCL, SDA}
+std::vector<PinMaps::PinMapElement> pin_map = {
+  {"servo", 17, PinMaps::WRITE, PinMaps::SERVO},
+};

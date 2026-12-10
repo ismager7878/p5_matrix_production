@@ -1,0 +1,36 @@
+const char* STATION_ID = "b522df9f23b14399aab9b4956ef70699";
+
+const std::vector<RosTypes::Operation> supported_operations = {
+  RosTypes::MOUNT_FRONT_BLACK,
+  RosTypes::MOUNT_BACK_BLACK,
+  RosTypes::MOUNT_FRONT_BLUE,
+  RosTypes::MOUNT_BACK_BLUE,
+  RosTypes::UNLOAD_PHONE
+
+};
+
+const String CONTROLLER_NAME = "LoadUnloadStationController";
+
+const String ROBOT_IP = "172.20.100.15";
+
+const int16_t STATION_ROTATION = 90; // Range is between -180 and 180 degrees, where 0 is the default orientation of the station
+const String STATION_POSITION = "1,1"; // The position of the flyway which the operation is performed. 0,0 is the bottom left flyway
+
+// NOTE: For infite capacity, leave the corresponding entry in MAX_CAPACITY_KEYS empty. The controller will treat it as unlimited capacity for that operation.
+const std::vector<uint8_t> MAX_CAPACITY_KEYS = {RosTypes::MOUNT_FRONT_BLACK, RosTypes::MOUNT_BACK_BLACK, RosTypes::MOUNT_FRONT_BLUE, RosTypes::MOUNT_BACK_BLUE}; // Identifiers for the CAPACITY_VALUES array
+const std::vector<uint32_t> MAX_CAPACITY_VALUES = {10,10,10,10}; // Corresponding values to the operations in CAPACITY_KEYS, indicating the capacity for each operation
+
+
+// PinMapElement: {name, pin, direction, type}
+// Supported pin types: SERVO, DIST_SENSOR, ON_OFF, ADC_READ, TF_SENSOR Pin{SCL, SDA}
+std::vector<PinMaps::PinMapElement> pin_map = {
+  {"tf_1", {20, 6}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"tf_2", {20, 16}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"tf_3", {20, 17}, PinMaps::READ, PinMaps::TF_SENSOR},
+  {"tf_4", {20, 19}, PinMaps::READ, PinMaps::TF_SENSOR}, 
+  {"light_1", 4, PinMaps::READ, PinMaps::ADC_READ},
+  {"servo_1", 21, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_2", 7, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_3", 22, PinMaps::WRITE, PinMaps::SERVO},
+  {"servo_4", 23, PinMaps::WRITE, PinMaps::SERVO},
+};

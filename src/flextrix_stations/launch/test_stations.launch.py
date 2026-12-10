@@ -24,10 +24,10 @@ def cover_station(colors: list[str], cycle_time: float, position: list[int], rot
 # namespace -> supported process types, stock (capacity), cycle time and [x, y] position of each fake station.
 # Process types without a capacity entry are unlimited
 STATIONS = {
-    'unload': {'supported_operations': [Station.UNLOAD_PHONE], 'cycle_time': 4.0, 'position': [1, 4]},
-    'pcb': {'supported_operations': [Station.MOUNT_PCB], 'capacity_keys': [Station.MOUNT_PCB], 'capacity_values': [50],'cycle_time': 1.0, 'position': [3, 4], 'rotation': 90, 'operation_margins': '15,15,15,15'},  # 10cm margin on all sides
-    'fuse': {'supported_operations': [Station.MOUNT_FUSE], 'capacity_keys': [Station.MOUNT_FUSE], 'capacity_values': [100], 'cycle_time': 1.0, 'position': [3, 2], 'operation_margins': '40,0,0,0', 'rotation': 90},  # 10cm margin on all sides
-    'inspection': {'supported_operations': [Station.INSPECTION], 'cycle_time': 0.3, 'position': [2, 1]},
+    # 'unload': {'supported_operations': [Station.UNLOAD_PHONE], 'cycle_time': 4.0, 'position': [1, 4]},
+    # 'pcb': {'supported_operations': [Station.MOUNT_PCB], 'capacity_keys': [Station.MOUNT_PCB], 'capacity_values': [50],'cycle_time': 1.0, 'position': [3, 4], 'rotation': 90, 'operation_margins': '15,15,15,15'},  # 10cm margin on all sides
+    # 'fuse': {'supported_operations': [Station.MOUNT_FUSE], 'capacity_keys': [Station.MOUNT_FUSE], 'capacity_values': [100], 'cycle_time': 1.0, 'position': [3, 2], 'operation_margins': '40,0,0,0', 'rotation': 90},  # 10cm margin on all sides
+    'inspection': {'supported_operations': [Station.INSPECTION], 'cycle_time': 0.3, 'position': [2, 1]}
 }
 
 

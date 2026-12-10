@@ -1,13 +1,15 @@
-const char* STATION_ID = "b522df9f23b14399aab9b4956ef70699"; // ORIGNAL UUID: "a4013266-0248-4881-b0a2-dae3b7a99bff";
+const char* STATION_ID = "f2fa94549a1e453ea0e75469dfe790a3"; // ORIGNAL UUID: "a4013266-0248-4881-b0a2-dae3b7a99bff";
 
 const std::vector<RosTypes::Operation> supported_operations = {
-  RosTypes::MOUNT_PCB
+  RosTypes::DRILL_HOLE
 };
 
-const String CONTROLLER_NAME = "PCBStationController";
+const String CONTROLLER_NAME = "LaserStationController";
 
-const int16_t STATION_ROTATION = 0; // Range is between -180 and 180 degrees, where 0 is the default orientation of the station
-const String STATION_POSITION = "1,1"; // The position of the flyway which the operation is performed. 0,0 is the bottom left flyway
+const String ROBOT_IP = "";
+
+const int16_t STATION_ROTATION = 90; // Range is between -180 and 180 degrees, where 0 is the default orientation of the station
+const String STATION_POSITION = "3,3"; // The position of the flyway which the operation is performed. 0,0 is the bottom left flyway
 
 // NOTE: For infite capacity, leave the corresponding entry in MAX_CAPACITY_KEYS empty. The controller will treat it as unlimited capacity for that operation.
 const std::vector<uint8_t> MAX_CAPACITY_KEYS = {}; // Identifiers for the CAPACITY_VALUES array
@@ -17,6 +19,5 @@ const std::vector<uint32_t> MAX_CAPACITY_VALUES = {}; // Corresponding values to
 // PinMapElement: {name, pin, direction, type}
 // Supported pin types: SERVO, DIST_SENSOR, ON_OFF, ADC_READ, TF_SENSOR Pin{SCL, SDA}
 std::vector<PinMaps::PinMapElement> pin_map = {
-  {"servo_A", 17, PinMaps::WRITE, PinMaps::SERVO},
-  {"servo_B", 16, PinMaps::WRITE, PinMaps::SERVO},
+  {"laser", 4, PinMaps::WRITE, PinMaps::ON_OFF}
 };

@@ -12,7 +12,7 @@
         },
         {
             "robot_ip": "172.20.100.15",
-            "robot_port": 7000,
+            "robot_port": 7001,
             "gripper_id": 2
         }
     ],
@@ -23,7 +23,7 @@
             "excutable_name": "laser_station_controller",
             "namespace": "laser_station",
             "operation_margins": "48,28,48,28",
-            "cycle_time": 3.0,
+            "cycle_time": 1.0,
             "required_signals": [
                 "laser"
             ]
@@ -32,6 +32,7 @@
             "name": "PCBStationController",
             "excutable_name": "pcb_station_controller",
             "namespace": "pcb_station",
+            "operation_margins": "0,0,0,0",
             "cycle_time": 3.0,
             "required_signals": [
                 "servo_A",
@@ -42,6 +43,7 @@
             "name": "LoadUnloadStationController",
             "excutable_name": "loading_unload_station_controller",
             "namespace": "loading_unload_station",
+            "operation_margins": "0,0,0,0",
             "cycle_time": 3.0,
             "required_signals": [
                 "tf_1",
@@ -59,8 +61,20 @@
             "name": "PCBRobotStationController",
             "excutable_name": "pcb_robot_station_controller",
             "namespace": "pcb_robot_station",
+            "operation_margins": "0,0,0,0",
             "cycle_time": 3.0,
             "required_signals": []
+        },
+        {
+            "name": "FuseStationController",
+            "excutable_name": "fuse_station_controller",
+            "namespace": "fuse_station",
+            "cycle_time": 2.5,
+            "required_signals": [
+                "servo"
+            ],
+            "operation_margins": "48,0,0,0",
+            "no_go_fence": "0,0,240,20"
         }
         
     ]

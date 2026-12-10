@@ -31,6 +31,23 @@ import uuid
 
 from flextrix_pmc.production_tracker import ProductionTracker
 
+# Max acceleration for the xbot linear and rotary motion commands. The PMC uses the same value for speeding up and for
+# slowing down, there is no separate deceleration. Autodrive moves use the PMC's own settings and are not affected.
+LINEAR_MAX_ACCELERATION = 10.0  # m/s^2, was 100. Also used by the autodrive
+ROTARY_MAX_ACCELERATION = 20.0  # rad/s^2, was 100
+AUTODRIVE_MAX_SPEED = 1.0  # m/s. Before, the autodrive used the PMC's own speed
+
+
+def autodrive(xbot_ids: list[int], targets_x: list[float], targets_y: list[float]) -> None:
+    """MOVEALL autodrive at AUTODRIVE_MAX_SPEED and LINEAR_MAX_ACCELERATION. Raises pm.PmcError if the PMC rejects it.
+
+    pmclib's wrapper has the parameter names shifted by two, so the arguments are passed by position in the order of the
+    .NET method: AutoDrivingMotionSIWithSpeed(xbotCount, mode, maxSpeed, maxAccel, xbotIDs, targetsX, targetsY).
+    """
+    pmc.auto_driving_motion_si_with_speed(
+        len(xbot_ids), pm.ASYNCOPTIONS.MOVEALL, float(AUTODRIVE_MAX_SPEED), float(LINEAR_MAX_ACCELERATION),
+        [int(i) for i in xbot_ids], [float(x) for x in targets_x], [float(y) for y in targets_y])
+
 def run_start_up_routine(table_config_path: str, withMasterShip = True) -> bool:
         # connect to PMC
         print("Connecting to Planar Motor Controller....")
@@ -237,8 +254,7 @@ def centre_and_rotate_xbots(table_config_path: str, rotation_deg: float = 0.0, t
         print(f"  XBOT {xbot_id}: ({target[0]:.3f}, {target[1]:.3f})")
     xbot_ids = list(targets)
     try:
-        pmc.auto_driving_motion_si(len(xbot_ids), pm.ASYNCOPTIONS.MOVEALL, xbot_ids,
-                                   [t[0] for t in targets.values()], [t[1] for t in targets.values()], False)
+        autodrive(xbot_ids, [t[0] for t in targets.values()], [t[1] for t in targets.values()])
     except Exception as e:
         print(f"Autodrive to the flyway centres failed: {e}")
         return False
@@ -253,7 +269,7 @@ def centre_and_rotate_xbots(table_config_path: str, rotation_deg: float = 0.0, t
 
     print(f"Rotating every xbot to {rotation_deg:.1f} degrees...")
     for xbot_id in xbot_ids:
-        pmc.rotary_motion_p2p(2, xbot_id, pm.ROTATIONMODE.NO_ANGLE_WRAP, float(np.radians(rotation_deg)), 50, 100, pm.POSITIONMODE.ABSOLUTE)
+        pmc.rotary_motion_p2p(2, xbot_id, pm.ROTATIONMODE.NO_ANGLE_WRAP, float(np.radians(rotation_deg)), 50, ROTARY_MAX_ACCELERATION, pm.POSITIONMODE.ABSOLUTE)
 
     def rotated(xbot) -> bool:
         difference = (np.degrees(xbot.rz_pos) - rotation_deg + 180) % 360 - 180
@@ -704,6 +720,7 @@ class Planner(Node):
         self.processes: list[ProcessType] = [] 
         
         self.station_zones: dict[str, int] = {}  # station_id -> zone number
+        self.no_go_zones: dict[str, tuple[int, list[float], list[float]]] = {}  # station_id -> (zone number, bottom-left, top-right) of its permanent no-go fence
         self.fenced_zones: set[int] = set()  # Zones whose fence is built, the startup routine removes every fence
         self.commanded_xbots: dict[int, float] = {}  # xbot id -> time a move was sent, until its status shows it moving
         self.zone_id_offset = 0
@@ -761,7 +778,8 @@ class Planner(Node):
 
         with self._lock:
             station_positions = [s.position for s in self.stations]
-        
+            no_go = list(self.no_go_zones.values())
+
             cells = []
             
             for flyway in flyways:
@@ -773,11 +791,62 @@ class Planner(Node):
                     cells.append([bottom_left[0] + 0.12, bottom_left[1]])
                     cells.append([bottom_left[0], bottom_left[1] + 0.12])
                     cells.append([bottom_left[0] + 0.12, bottom_left[1] + 0.12])
-                    
+
+            # No parking where an xbot (120 mm) would overlap a permanent no-go fence: the autodrive would be rejected
+            cells = [c for c in cells if not any(self.rects_overlap([c[0] - 0.06, c[1] - 0.06], [c[0] + 0.06, c[1] + 0.06], bl, tr) for _, bl, tr in no_go)]
+
             self.non_station_grid = cells
             self.get_logger().info(f'Generated non-station grid with {len(cells)} cells.')
 
         
+    @staticmethod
+    def rects_overlap(a_min: list[float], a_max: list[float], b_min: list[float], b_max: list[float]) -> bool:
+        """Whether two axis-aligned rectangles overlap. Edges that only touch (within 1 µm) do not count."""
+        eps = 1e-6
+        return a_min[0] < b_max[0] - eps and a_max[0] > b_min[0] + eps and a_min[1] < b_max[1] - eps and a_max[1] > b_min[1] + eps
+
+    def add_no_go_fence(self, station_id: str, fence: str, station_position: list[float], rotation_deg: float) -> None:
+        """Define and fence a station's permanent no-go area, so no xbot is routed or parked inside it.
+
+        fence is "x_min,y_min,x_max,y_max" in mm from the bottom-left corner of the station's flyway, in station
+        coordinates, so it rotates with the station. The planner never takes this fence down (only the startup routine
+        removes every fence, and the stations register again after it). Called under self._lock.
+        """
+        values = self.parse_position(fence, False)
+        if len(values) != 4 or values[0] >= values[2] or values[1] >= values[3]:
+            self.get_logger().error(f'Station {station_id} has an invalid no_go_fence "{fence}", expected "x_min,y_min,x_max,y_max" in mm with min < max. No fence built.')
+            return
+
+        # Shift from the flyway corner to the station centre (flyways are 240 mm), then rotate all four corners. With a
+        # rotation that is not a multiple of 90 the area is no longer axis aligned, and the zone becomes its bounding box
+        x_min, y_min, x_max, y_max = (v - 120 for v in values)
+        angle = np.radians(rotation_deg)
+        rotation_mat = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+        corners = np.array([[x_min, y_min], [x_max, y_min], [x_min, y_max], [x_max, y_max]]) / 1000
+        rotated = (rotation_mat @ corners.T).T + np.array(station_position)
+        bottom_left = rotated.min(axis=0).tolist()
+        top_right = rotated.max(axis=0).tolist()
+
+        zone_id = 100 - self.zone_id_offset
+        self.zone_id_offset += 1
+        self.no_go_zones[station_id] = (zone_id, bottom_left, top_right)  # Kept even if the fence fails, so nothing is parked there
+
+        centre = np.array(station_position)
+        if self.rects_overlap((centre - 0.06).tolist(), (centre + 0.06).tolist(), bottom_left, top_right):
+            self.get_logger().warning(f'The no-go fence of station {station_id} overlaps the station centre, xbots will not be able to reach the station.')
+        inside = [x.xbot_id for x in self.xbots if self.rects_overlap(
+            [x.position.pose.position.x - 0.06, x.position.pose.position.y - 0.06],
+            [x.position.pose.position.x + 0.06, x.position.pose.position.y + 0.06], bottom_left, top_right)]
+        if inside:
+            self.get_logger().warning(f'Xbots {inside} overlap the no-go fence of station {station_id} while it is built, they may be stuck.')
+
+        try:
+            pmc.define_zone(zone_id, bottom_left[0], bottom_left[1], top_right[0], top_right[1])
+            pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.BUILD_FENCE)
+            self.get_logger().info(f'Built permanent no-go fence (zone {zone_id}) for station {station_id}: ({bottom_left[0]:.3f}, {bottom_left[1]:.3f}) to ({top_right[0]:.3f}, {top_right[1]:.3f}).')
+        except Exception as e:
+            self.get_logger().error(f'Could not build the no-go fence (zone {zone_id}) for station {station_id}: {e}')
+
     def inSquare(self, pos: list[float], square_center: list[float], square_size: float) -> bool:
         return pos[0] >= square_center[0] - square_size/2 and pos[0] <= square_center[0] + square_size/2 and pos[1] >= square_center[1] - square_size/2 and pos[1] <= square_center[1] + square_size/2
     
@@ -909,7 +978,7 @@ class Planner(Node):
 
         # One attempt per tick: retrying here would hold the lock and freeze the node, and an INVALIDPARAMS does not fix itself
         try:
-            pmc.auto_driving_motion_si(len(xbot_ids), pm.ASYNCOPTIONS.MOVEALL, xbot_ids, target_x_positions, target_y_positions, False)
+            autodrive(xbot_ids, target_x_positions, target_y_positions)
         except Exception as e:
             self.get_logger().error(f'Autodrive for xbots {xbot_ids} in order {current_order.order_nr} was rejected: {e}. Retrying next tick.', throttle_duration_sec=2.0)
             return False
@@ -966,16 +1035,33 @@ class Planner(Node):
         for xbot_id in xbot_ids:
             self.commanded_xbots[xbot_id] = now
 
+    def station_in_use(self, station: StationType) -> bool:
+        """Whether the xbot at a station is still on its way there or being worked on, so it must not be pushed off and
+        no other xbot may be sent in.
+
+        The station status alone is not enough: it still says IDLE between sending the activation and the station
+        starting the job. So the station also counts as in use while the transfer that brought its xbot there has not
+        finished. A managing transfer stays unfinished until its local transfers are done, so those are covered too.
+        """
+        if station.status != Station.IDLE:
+            return True
+        if station.xbot_id is None:
+            return False
+        return any(
+            t.xbot_id == station.xbot_id and t.to_station == station.station_id and t.state != TransferType.DONE
+            for t in self.active_transfers
+        )
+
     def xbot_to_push(self, transfer: TransferType, target_station: StationType) -> int | None:
         """The xbot that has to make room at the transfer's target station, or None if the station is free for it.
 
         Not pushed: the transfer's own xbot, an xbot that moves in this block anyway, and an xbot whose station is still
-        busy (next_transfer_ready waits for that).
+        in use (next_transfer_ready waits for that).
         """
         occupant = target_station.xbot_id
         if occupant is None or occupant == transfer.xbot_id or occupant in [t.xbot_id for t in self.next_transfer_block]:
             return None
-        if target_station.status != Station.IDLE:
+        if self.station_in_use(target_station):
             return None
         return occupant
 
@@ -1057,7 +1143,7 @@ class Planner(Node):
         for xbot_id, cell in targets.items():
             self.get_logger().info(f'  XBOT {xbot_id}: target position ({cell[0]:.3f}, {cell[1]:.3f})')
 
-        pmc.auto_driving_motion_si(len(xbot_ids), pm.ASYNCOPTIONS.MOVEALL, xbot_ids, [c[0] for c in targets.values()], [c[1] for c in targets.values()], False)
+        autodrive(xbot_ids, [c[0] for c in targets.values()], [c[1] for c in targets.values()])
         self.mark_commanded(xbot_ids)
         self.parking_targets = targets
 
@@ -1189,18 +1275,24 @@ class Planner(Node):
                     self.get_logger().error(f'Position not found for local transfer of phone {current_local.phone_serial}.')
                     continue
                 
-                local_position = self.parse_position(local_position)
-                rot_matix = np.array([[np.cos(np.radians(current_station.rotation)), -np.sin(np.radians(current_station.rotation))],
-                                        [np.sin(np.radians(current_station.rotation)), np.cos(np.radians(current_station.rotation))]])
-                local_position = (rot_matix @ np.array(local_position)).tolist()
-                global_position = (np.array(current_station.position) + np.array(local_position) / 1000).tolist()
-                pmc.linear_motion_si(2, current_xbot.xbot_id, pm.POSITIONMODE.ABSOLUTE, pm.LINEARPATHTYPE.DIRECT,global_position[0], global_position[1], 0.0, 50, 100, 0.0)
+                current_local.local_offset = self.parse_position(local_position)
+                local_target = self.local_target_position(current_station, current_local.local_offset)
+                pmc.linear_motion_si(2, current_xbot.xbot_id, pm.POSITIONMODE.ABSOLUTE, pm.LINEARPATHTYPE.DIRECT, local_target[0], local_target[1], 0.0, 50, LINEAR_MAX_ACCELERATION, 0.0)
                 self.mark_commanded([current_xbot.xbot_id])
-                self.local_transfers[i][0].state = TransferType.MOVING
+                current_local.approach = TransferType.APPROACH_LOCAL
+                current_local.state = TransferType.MOVING
                 continue
-            
-            if current_xbot.status == pm.XBOTSTATE.XBOT_IDLE and current_local.state == TransferType.MOVING:
-                self.activate_station(current_order, current_local, current_local.from_station)
+
+            if current_local.state == TransferType.MOVING and current_local.approach == TransferType.APPROACH_LOCAL:
+                # Check the position, not just IDLE: the xbot still reports IDLE for a moment after the move is sent, which
+                # activated the station before the xbot got there. APPROACH_DONE makes sure the goal is sent only once, the
+                # goal callbacks take the transfer on to PROCESSING and DONE
+                xbot_position = [current_xbot.position.pose.position.x, current_xbot.position.pose.position.y]
+                local_target = self.local_target_position(current_station, current_local.local_offset)
+                if current_xbot.status == pm.XBOTSTATE.XBOT_IDLE and self.at_position(xbot_position, local_target):
+                    current_local.approach = TransferType.APPROACH_DONE
+                    if not self.activate_station(current_order, current_local, current_local.from_station):
+                        current_local.approach = TransferType.APPROACH_LOCAL  # Retry the activation next tick
                 continue
             
             if current_local.state == TransferType.DONE:
@@ -1253,14 +1345,14 @@ class Planner(Node):
                 xbot_rotation = self.quat_to_yaw(xbot_status.position.pose.orientation)
                 if abs(self.angle_difference(rotation, xbot_rotation)) > 0.1:
                     self.get_logger().info(f'Xbot {xbot_status.xbot_id} is at the centre of station {target_station.station_id} with rotation {xbot_rotation:.1f}°, rotating it to {rotation:.1f}°.', throttle_duration_sec=2.0)
-                    pmc.rotary_motion_p2p(2, xbot_status.xbot_id, pm.ROTATIONMODE.NO_ANGLE_WRAP, float(np.radians(rotation)), 50, 100, pm.POSITIONMODE.ABSOLUTE)
+                    pmc.rotary_motion_p2p(2, xbot_status.xbot_id, pm.ROTATIONMODE.NO_ANGLE_WRAP, float(np.radians(rotation)), 50, ROTARY_MAX_ACCELERATION, pm.POSITIONMODE.ABSOLUTE)
                     self.mark_commanded([xbot_status.xbot_id])
                     continue  # Wait for the rotation before driving to the local position
 
                 transfer.approach = TransferType.APPROACH_LOCAL
                 if not self.at_position(xbot_position, local_target):
                     self.get_logger().info(f'Xbot {xbot_status.xbot_id} is rotated at station {target_station.station_id}, driving to local position ({local_target[0]:.3f}, {local_target[1]:.3f}).')
-                    pmc.linear_motion_si(2, xbot_status.xbot_id, pm.POSITIONMODE.ABSOLUTE, pm.LINEARPATHTYPE.DIRECT, local_target[0], local_target[1], 0.0, 50, 100, 0.0)
+                    pmc.linear_motion_si(2, xbot_status.xbot_id, pm.POSITIONMODE.ABSOLUTE, pm.LINEARPATHTYPE.DIRECT, local_target[0], local_target[1], 0.0, 50, LINEAR_MAX_ACCELERATION, 0.0)
                     self.mark_commanded([xbot_status.xbot_id])
                     continue
 
@@ -1458,7 +1550,7 @@ class Planner(Node):
             if target_station_xbot != None and target_station_xbot.status != pm.XBOTSTATE.XBOT_IDLE:
                 waiting.append(f'Xbots not idle')
             
-            if target_station.status != Station.IDLE:
+            if self.station_in_use(target_station):
                 waiting.append(f'station {target_station.station_id} (busy with xbot {occupant}, needed by xbot {transfer.xbot_id})')
                 
         if waiting:
@@ -1498,15 +1590,15 @@ class Planner(Node):
             self.get_logger().error(f"Failed to load process descriptions: {e}")
         
         
-    def parse_position(self, position_str: str, is_2d: bool = True) -> list[int]:
+    def parse_position(self, position_str: str, is_2d: bool = True) -> list[float]:
         """Parse a position string into a list of coordinates."""
         try:
             # Split the string into coordinate pairs
             coordinate_pairs = position_str.split(',')
-            # Convert each pair into a list of integers
+            # Floats, so local offsets like the fuse positions can have decimals (e.g. "0,-26.25")
             if(len(coordinate_pairs) != 2 and is_2d):
                 raise ValueError("Position string must contain exactly two coordinate pairs.")
-            return list(map(int, coordinate_pairs))
+            return list(map(float, coordinate_pairs))
         except Exception as e:
             self.get_logger().error(f"Failed to parse position string '{position_str}': {e}")
             return []
@@ -1600,6 +1692,8 @@ class Planner(Node):
                     
                     pmc.define_zone(zone_id, global_bl_margin[0], global_bl_margin[1], global_tr_margin[0], global_tr_margin[1])
                     #pmc.zone_fence_control(zone_id, pm.FENCEOPERATION.BUILD_FENCE)
+                if msg.no_go_fence != "":
+                    self.add_no_go_fence(msg.station_id, msg.no_go_fence, global_station_position, msg.rotation)
                 self.stations.append(
                     StationType(
                         station_id=msg.station_id,

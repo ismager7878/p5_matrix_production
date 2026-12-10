@@ -19,6 +19,7 @@ def launch_station(context):
     position = LaunchConfiguration('position').perform(context)
     rotation = LaunchConfiguration('rotation').perform(context)
     operation_margins = LaunchConfiguration('operation_margins').perform(context)
+    no_go_fence = LaunchConfiguration('no_go_fence').perform(context)
     required_signals = LaunchConfiguration('required_signals').perform(context)
     capacity_keys = LaunchConfiguration('capacity_keys').perform(context)
     capacity_values = LaunchConfiguration('capacity_values').perform(context)
@@ -32,6 +33,7 @@ def launch_station(context):
         'position': json.loads(position),
         'rotation': int(rotation),
         'operation_margins': json.loads(operation_margins),
+        'no_go_fence': json.loads(no_go_fence),
         'required_signals': json.loads(required_signals),
         'capacity_keys': json.loads(capacity_keys),
         'capacity_values': json.loads(capacity_values),
@@ -104,6 +106,11 @@ def generate_launch_description() -> LaunchDescription:
                 'operation_margins',
                 default_value='',
                 description='The operation margins for the station.',
+            ),
+            DeclareLaunchArgument(
+                'no_go_fence',
+                default_value='""',
+                description='Optional permanent no-go area as JSON string "x_min,y_min,x_max,y_max" in mm from the station flyway corner, see Station.msg.',
             ),
             DeclareLaunchArgument(
                 'required_signals',

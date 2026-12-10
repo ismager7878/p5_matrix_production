@@ -269,6 +269,55 @@ main {
   color: var(--text-dim);
 }
 
+/* ---------------------------------------------------------------- stations */
+
+.section-note {
+  margin-left: 0.5rem;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.section-note.error { color: var(--status-error); }
+
+.stations {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: 0.9rem;
+  margin-bottom: 2rem;
+}
+
+.station-card .xbot-id {
+  overflow-wrap: anywhere;
+}
+
+.station-controller {
+  margin-bottom: 0.45rem;
+  font-size: 0.82rem;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.station-card .xbot-position {
+  flex-wrap: wrap;
+  row-gap: 0.2rem;
+}
+
+.station-ops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.55rem;
+}
+
+.station-op {
+  padding: 0.1rem 0.45rem;
+  border: 1px solid var(--panel-border);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  color: var(--text-dim);
+}
+
 /* ------------------------------------------------------------------ buttons */
 
 .tablebar-actions {

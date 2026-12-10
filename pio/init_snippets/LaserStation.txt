@@ -1,10 +1,12 @@
-const char* STATION_ID = "f2fa94549a1e453ea0e75469dfe790a3"; // ORIGNAL UUID: "a4013266-0248-4881-b0a2-dae3b7a99bff";
+const char* STATION_ID = "a0d09e1379734fd6a2ec5d9eb5d99afb"; // ORIGNAL UUID: "a4013266-0248-4881-b0a2-dae3b7a99bff";
 
 const std::vector<RosTypes::Operation> supported_operations = {
   RosTypes::DRILL_HOLE
 };
 
 const String CONTROLLER_NAME = "LaserStationController";
+
+const String ROBOT_IP = "";
 
 const int16_t STATION_ROTATION = -90; // Range is between -180 and 180 degrees, where 0 is the default orientation of the station
 const String STATION_POSITION = "1,2"; // The position of the flyway which the operation is performed. 0,0 is the bottom left flyway

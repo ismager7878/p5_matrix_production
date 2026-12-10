@@ -35,6 +35,8 @@ int16 rotation
 
 string operation_margins #Margin values for how much space is needed for the stations sequence of local operations(If it has any), and can either be symetric or defined for each side: Ex. "x_marign,y_margin" or "margin_top, margin_right, margin_bottom, margin_left".
 
+string no_go_fence #Optional permanent no-go area that no xbot may enter: "x_min,y_min,x_max,y_max" in mm, measured from the bottom-left corner of the station's flyway in station coordinates (it rotates with the station). Empty = none.
+
 # Remaining stock per process type: capacity_values[i] belongs to capacity_keys[i]. For unlimited capacity leave empty.      
 uint8[] capacity_keys
 uint32[] capacity_values

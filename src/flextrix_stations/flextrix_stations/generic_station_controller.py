@@ -38,6 +38,7 @@ class StationControllerNode(Node):
         self.declare_parameter('position', '0,0')  # [x, y] of the station on the flyway
         self.declare_parameter('rotation', 0)  # Rotation of the station on the flyway, in degrees
         self.declare_parameter('operation_margins', '')  # Margin values for how much space is needed for the stations sequence of local operations(If it has any), and can either be symetric or defined for each side: Ex. "x_marign,y_margin" or "margin_top, margin_right, margin_bottom, margin_left".
+        self.declare_parameter('no_go_fence', '')  # Optional permanent no-go area: "x_min,y_min,x_max,y_max" in mm from the bottom-left corner of the station's flyway, in station coordinates (rotates with the station). Empty = none
         self.declare_parameter('required_signals', Parameter.Type.STRING_ARRAY)  # Signals that must be present for the station to be considered IDLE, e.g. ['laser']
         self.declare_parameter('robot_ip', '')  # IP address of the robot, used to connect to the ESP
         self.status = Station()
@@ -57,6 +58,8 @@ class StationControllerNode(Node):
         
         self.callback_group = ReentrantCallbackGroup()
         
+        self.signal_check = False
+        
         self.status_pub = self.create_publisher(Station, 'status', 10)
         self.esp_pub = self.create_publisher(SignalDescriptorArray, f'{self.esp_namespace}/cmd', 10)
         self.esp_sub = self.create_subscription(StationStatus, f'{self.esp_namespace}/status', self.esp_callback, 10, callback_group=self.callback_group)
@@ -74,6 +77,11 @@ class StationControllerNode(Node):
         self.margin_param = self.get_parameter('operation_margins')
         if self.margin_param.type_ is not Parameter.Type.STRING:
             raise ValueError(f"Parameter 'operation_margins' must be a string, got {self.margin_param.type_}")
+
+        no_go_fence_param = self.get_parameter('no_go_fence')
+        if no_go_fence_param.type_ is not Parameter.Type.STRING:
+            raise ValueError(f"Parameter 'no_go_fence' must be a string, got {no_go_fence_param.type_}")
+        self.status.no_go_fence = no_go_fence_param.value
      
         position = self.get_parameter('position').value
 
@@ -113,12 +121,11 @@ class StationControllerNode(Node):
         
     def esp_callback(self, msg: StationStatus) -> None:
         with self.lock_:
-            if msg.state == self.status.status:
-                if self.esp_callback_function is not None:
-                    self.esp_callback_function(msg)
-                return
+            # While a job runs the station is BUSY, but the ESP only reports its own state (IDLE). That must not overwrite
+            # BUSY, or the planner sees the station as free mid-job, pushes its xbot off and sends the next one in. The
+            # station's own callback still gets these messages: e.g. the cover detection reads the light sensor during a job
             
-            if msg.state == StationStatus.IDLE:
+            if msg.state == StationStatus.IDLE and self.signal_check is False:
                 signal_names = [signal.name for signal in msg.signals]
                 if all(signal in signal_names for signal in self.required_signals):
                     self.get_logger().info("All required signals are present, setting station to IDLE")
@@ -130,12 +137,19 @@ class StationControllerNode(Node):
                     self.get_logger().info("Not all required signals are present, setting station to OFFLINE")
                     self.status.status = Station.OFFLINE
                     return
-            
-            if msg.state is not StationStatus.IDLE and msg.state is not StationStatus.BUSY:
-                self.get_logger().info(f"Received unknown state {msg.state}, setting station to OFFLINE")
-                self.status.status = Station.OFFLINE
+                self.signal_check = True
                 return
-        
+            
+            if self.status.status == Station.IDLE and msg.state == StationStatus.IDLE:
+                self.status.status = Station.BUSY 
+                
+            if self.esp_callback_function is not None:
+                self.esp_callback_function(msg)
+                
+            if self.status.status == Station.BUSY and msg.state == StationStatus.IDLE:
+                self.status.status = Station.IDLE
+                return
+            
         
     def publish_message(self) -> None:
         self.status_pub.publish(self.status)

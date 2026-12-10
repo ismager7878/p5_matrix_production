@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 
-#!/usr/bin/env python3
-
 from flextrix_msgs.msg import StationStatus
 from generic_station_controller import StationControllerNode
 from flextrix_msgs.msg import Station, SignalDescriptorArray, SignalDescriptor
@@ -47,7 +45,7 @@ class PCBRobotStation(StationControllerNode):
             self.get_logger().error("Robot configuration is incomplete. Cannot run robot program.")
             return
         
-        with KukaMatrixRobot(self.robot_ip, port=self.robot_port, gripper_id=self.robot_gripper_id) as robot:
+        with KukaMatrixRobot(self.robot_ip, port=self.robot_port, gripper_id=self.robot_gripper_id, node=self) as robot:
             robot.run_program(program_number)
             self.get_logger().info(f"Robot program {program_number} executed. Status: {robot.status()}")
 

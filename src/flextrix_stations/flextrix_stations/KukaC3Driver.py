@@ -26,6 +26,7 @@ class KukaMatrixRobot:
         self.gripper_id = gripper_id
         self.poll = poll
         self._gripper_callback_group = ReentrantCallbackGroup()
+        self.node = node
         self._gripper_client = node.create_client(
             SetBool,
             f"/gripper_{gripper_id}/set",
@@ -76,6 +77,7 @@ class KukaMatrixRobot:
         return int(self._read(name))
 
     def _set_gripper(self, close: bool) -> None:
+        self.node.get_logger().info(f"Setting gripper {self.gripper_id} to {'close' if close else 'open'}")
         request = SetBool.Request()
         request.data = close
         future = self._gripper_client.call_async(request)
@@ -129,25 +131,44 @@ class KukaMatrixRobot:
     def start_program(self, prog_no, ack_timeout=5.0):
         """Request a program and wait until the robot has latched it.
         Returns the sequence number used."""
-        if self._read_bool("CMD_START") or self.busy:
-            raise KukaError("Robot not idle (CMD_START set or STATUS_BUSY)")
+        
+        tries = 0
+        max_tries = 5
+        
+        while self._read_bool("CMD_START") or self._read_bool("STATUS_BUSY"):
+            
+            cmd_start = self._read_bool("CMD_START")
+            status_busy = self._read_bool("STATUS_BUSY")
+            if tries >= max_tries:
+                raise KukaError(f"Robot not idle after multiple attempts (CMD_START: {cmd_start}, STATUS_BUSY: {status_busy})")
+            time.sleep(0.2)
+            tries += 1
 
         self._seq = self._seq % 32000 + 1  # never 0, so it differs from the reset value
         seq = self._seq
+        
+        self.node.get_logger().info(f"Starting program {prog_no} with sequence {seq}")
 
         self._write("CMD_PROG_NO", prog_no)
         self._write("CMD_SEQ_NO", seq)
         self._write("CMD_START", True)
-
+    
         t0 = time.monotonic()
-        while self._read_int("STATUS_SEQ_NO") != seq:
+        
+        while self._read_int("CMD_SEQ_NO") != seq:
             if time.monotonic() - t0 > ack_timeout:
                 self._write("CMD_START", False)
-                raise KukaError("No acknowledge from robot (is Cell running in EXT?)")
+                raise KukaError(f"No acknowledge from robot (is Cell running in EXT?): Requested sequence: {seq}")
             time.sleep(self.poll)
+            
+        while not self._read_bool("STATUS_BUSY"):
+            time.sleep(self.poll)
+        
         return seq
+    
 
-    def wait_done(self, timeout=60.0):
+
+    def wait_done(self, timeout=1000.0):
         """Wait for the running program to finish. Returns True on success."""
         t0 = time.monotonic()
         while self.busy:
@@ -159,14 +180,16 @@ class KukaMatrixRobot:
                 self._last_gripper_close = close_requested
             time.sleep(self.poll)
         if self.error:
+            self.node.get_logger().error("ERROR_STATUS variable: TRUE")
             return False
-        return self.done
+        self.node.get_logger().info(f"Returning done status: {self.done}")
+        return True
 
     def release(self):
         """Drop CMD_START so the robot can accept the next request."""
         self._write("CMD_START", False)
 
-    def run_program(self, prog_no, timeout=60.0):
+    def run_program(self, prog_no, timeout=1000.0):
         """Blocking: start, wait for completion, release the handshake.
         Raises KukaError on invalid program number or timeout."""
         self.start_program(prog_no)

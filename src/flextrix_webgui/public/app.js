@@ -138,6 +138,143 @@ function render() {
 }
 
 // ---------------------------------------------------------------------------
+// Station overview
+//
+// The station manager publishes every station it has launched as a JSON list
+// on /station_overview (std_msgs/msg/String) once a second. status mirrors the
+// constants in flextrix_msgs/msg/Station.msg and is null until the station's
+// controller publishes its first status. esp_age and status_age are seconds
+// since the ESP and the controller last reported.
+// ---------------------------------------------------------------------------
+
+const STATION_STATUS = {
+  0: ['Offline', 'off'],
+  1: ['Idle', 'idle'],
+  2: ['Busy', 'motion'],
+  3: ['Maintenance', 'wait'],
+  4: ['Fault', 'error'],
+};
+
+const OPERATIONS = {
+  1: 'Drill hole',
+  2: 'Inspection',
+  3: 'Mount PCB',
+  4: 'Mount fuse',
+  6: 'Unload phone',
+};
+
+const stationsEl = document.getElementById('stations');
+const stationsEmpty = document.getElementById('stations-empty');
+const stationsNote = document.getElementById('stations-note');
+
+let stationOverview = { stations: [], receivedAt: null };
+
+function operationName(op) {
+  if (OPERATIONS[op]) return OPERATIONS[op];
+  // cover operations are 10-15 (back) and 20-25 (front), in the same colour order as COLORS
+  if (op >= 10 && op <= 15) return `Back ${COLORS[op - 10]}`;
+  if (op >= 20 && op <= 25) return `Front ${COLORS[op - 20]}`;
+  return `Operation ${op}`;
+}
+
+function stationState(station) {
+  if (!station.launch_running) return ['Launch exited', 'error'];
+  if (station.status == null) return ['Starting', 'wait'];
+  return STATION_STATUS[station.status] ?? ['Unknown', 'off'];
+}
+
+// ages arrive in seconds relative to the message, so they keep counting between messages
+function ageToTimestamp(age) {
+  return age == null ? null : stationOverview.receivedAt - age * 1000;
+}
+
+function renderStationOverview() {
+  const { stations, receivedAt } = stationOverview;
+  const managerSilent = receivedAt == null || Date.now() - receivedAt > STALE_MS;
+
+  if (receivedAt == null) {
+    stationsNote.textContent = 'waiting for station manager…';
+  } else if (managerSilent) {
+    stationsNote.textContent = `station manager silent since ${timeAgo(receivedAt)}`;
+  } else {
+    stationsNote.textContent = `${stations.length} online`;
+  }
+  stationsNote.classList.toggle('error', receivedAt != null && managerSilent);
+
+  stationsEl.querySelectorAll('.station-card').forEach((el) => el.remove());
+  stationsEmpty.hidden = stations.length > 0;
+
+  for (const station of stations) {
+    const [label, cls] = stationState(station);
+    const espAt = ageToTimestamp(station.esp_age);
+    const statusAt = ageToTimestamp(station.status_age);
+    const stale = managerSilent
+      || (espAt != null && Date.now() - espAt > STALE_MS)
+      || (statusAt != null && Date.now() - statusAt > STALE_MS);
+
+    const card = document.createElement('article');
+    card.className = `xbot-card station-card ${cls}${stale ? ' stale' : ''}`;
+    card.innerHTML = `
+      <div class="xbot-card-head">
+        <span class="xbot-id"></span>
+        <span class="xbot-pill"><span class="dot ${cls}"></span>${label}</span>
+      </div>
+      <div class="station-controller mono"></div>
+      <div class="xbot-position mono"></div>
+      <div class="station-ops"></div>
+      <div class="xbot-updated"></div>
+    `;
+
+    // everything below comes from ROS, so keep it out of innerHTML
+    card.querySelector('.xbot-id').textContent = station.namespace;
+    card.querySelector('.station-controller').textContent = station.controller || 'Unknown controller';
+
+    const meta = card.querySelector('.xbot-position');
+    for (const [key, value] of [
+      ['pos', station.position],
+      ['rot', station.rotation != null ? `${station.rotation}°` : null],
+      ['cycle', station.cycle_time != null ? `${station.cycle_time}s` : null],
+      ['robot', station.robot_ip],
+    ]) {
+      if (value == null || value === '') continue;
+      const field = document.createElement('span');
+      const bold = document.createElement('b');
+      bold.textContent = value;
+      field.append(`${key} `, bold);
+      meta.appendChild(field);
+    }
+
+    const ops = card.querySelector('.station-ops');
+    for (const op of station.supported_operations ?? []) {
+      const tag = document.createElement('span');
+      tag.className = 'station-op';
+      tag.textContent = operationName(op);
+      ops.appendChild(tag);
+    }
+
+    const footer = card.querySelector('.xbot-updated');
+    footer.textContent = `${station.station_id.slice(0, 8)} · ESP ${timeAgo(espAt)} · controller ${timeAgo(statusAt)}`;
+    footer.title = station.station_id;
+
+    stationsEl.appendChild(card);
+  }
+}
+
+const es3 = new EventSource('http://localhost:9001/capability/subscribe/station_overview');
+es3.addEventListener('message', (event) => {
+  try {
+    stationOverview = { stations: JSON.parse(JSON.parse(event.data).data), receivedAt: Date.now() };
+  } catch (err) {
+    console.error('Ignoring malformed station overview', err);
+    return;
+  }
+  renderStationOverview();
+});
+
+// show the manager as silent once its messages stop
+setInterval(renderStationOverview, POLL_MS);
+
+// ---------------------------------------------------------------------------
 // Phone order builder
 //
 // Each card is one phone configuration with a quantity. On submit every
@@ -157,8 +294,8 @@ const HOLES = [
 ];
 
 const FUSES = [
-  ['Fuse 1', '0,20'],
-  ['Fuse 2', '0,30'],
+  ['Fuse 1', '0,26.25'],
+  ['Fuse 2', '0,40'],
 ];
 
 // serial_nr is an int8, so an order can hold at most 127 phones.

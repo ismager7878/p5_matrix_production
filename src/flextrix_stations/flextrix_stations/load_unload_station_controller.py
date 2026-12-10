@@ -54,9 +54,15 @@ class LoadUnloadStationController(StationControllerNode):
         if self.robot_gripper_id is None and isinstance(self.robot_gripper_id, int):
             self.get_logger().error("Robot gripper ID not found in robot configuration.")
             return
+        
+        if self.robot_ip is None or self.robot_port is None or self.robot_gripper_id is None:
+            self.get_logger().error("Robot configuration is incomplete. Cannot run robot program.")
+            return
 
+        self.robot = KukaMatrixRobot(self.robot_ip, port=self.robot_port, gripper_id=self.robot_gripper_id, node=self)
         self.servo_op_name_dict: dict[int, str] = {}
         self.tf_name_op_dict: dict[str, int] = {}
+        
         self.generate_op_name_dicts()  
         
     def generate_op_name_dicts(self) -> None:
@@ -110,13 +116,8 @@ class LoadUnloadStationController(StationControllerNode):
             self.cover_detected = True
         
     def run_robot_program(self, program_number: int) -> None:
-        if self.robot_ip is None or self.robot_port is None or self.robot_gripper_id is None:
-            self.get_logger().error("Robot configuration is incomplete. Cannot run robot program.")
-            return
-        
-        with KukaMatrixRobot(self.robot_ip, port=self.robot_port, gripper_id=self.robot_gripper_id) as robot:
-            robot.run_program(program_number)
-            self.get_logger().info(f"Robot program {program_number} executed. Status: {robot.status()}")
+        self.robot.run_program(program_number)
+        self.get_logger().info(f"Robot program {program_number} executed. Status: {self.robot.status()}")
 
     def load_unload_execute_callback(self, goal_handle):
         
@@ -169,7 +170,7 @@ class LoadUnloadStationController(StationControllerNode):
                 self.base_light_intensity = 0
                 self.cover_detected = False
     
-            signal.value.integer_value = 0
+            signal.value.integer_value = 3
             self.esp_pub.publish(SignalDescriptorArray(signals=[signal]))
             
             self.get_logger().info("Cover detected, continuing...")
@@ -202,9 +203,7 @@ class LoadUnloadStationController(StationControllerNode):
             self.get_logger().error("Robot configuration is incomplete. Cannot unload.")
             return
         
-        with KukaMatrixRobot(self.robot_ip, port=self.robot_port, gripper_id=self.robot_gripper_id) as robot:
-            robot.palletize(x, y, z)
-            print(robot.status())
+        self.robot.palletize(x, y, z)
         
     
     
