@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-
 from launch import LaunchDescription
 from launch_ros.actions import Node
 
@@ -24,10 +22,12 @@ def cover_station(colors: list[str], cycle_time: float, position: list[int], rot
 # namespace -> supported process types, stock (capacity), cycle time and [x, y] position of each fake station.
 # Process types without a capacity entry are unlimited
 STATIONS = {
-    # 'unload': {'supported_operations': [Station.UNLOAD_PHONE], 'cycle_time': 4.0, 'position': [1, 4]},
-    # 'pcb': {'supported_operations': [Station.MOUNT_PCB], 'capacity_keys': [Station.MOUNT_PCB], 'capacity_values': [50],'cycle_time': 1.0, 'position': [3, 4], 'rotation': 90, 'operation_margins': '15,15,15,15'},  # 10cm margin on all sides
-    # 'fuse': {'supported_operations': [Station.MOUNT_FUSE], 'capacity_keys': [Station.MOUNT_FUSE], 'capacity_values': [100], 'cycle_time': 1.0, 'position': [3, 2], 'operation_margins': '40,0,0,0', 'rotation': 90},  # 10cm margin on all sides
-    'inspection': {'supported_operations': [Station.INSPECTION], 'cycle_time': 0.3, 'position': [2, 1]}
+    'load_unload_station': cover_station(['black'], 2.0, [1, 1]),
+    'load_unload_station_1': cover_station(['black', 'red'], 2.0, [3, 1]),
+    'pcb_robot_station': {'supported_operations': [Station.MOUNT_PCB], 'capacity_keys': [Station.MOUNT_PCB], 'capacity_values': [50],'cycle_time': 1.0, 'position': [3, 2], 'rotation': 90, 'operation_margins': '15,15,15,15'},  # 10cm margin on all sides
+    'fuse_station': {'supported_operations': [Station.MOUNT_FUSE], 'capacity_keys': [Station.MOUNT_FUSE], 'capacity_values': [100], 'cycle_time': 1.0, 'position': [3, 3], 'operation_margins': '40,0,0,0', 'rotation': 90},  # 10cm margin on all sides
+    'inspection': {'supported_operations': [Station.INSPECTION, Station.INSPECTION_2], 'cycle_time': 0.3, 'position': [2, 1]},
+    'laser_station': {'supported_operations': [Station.DRILL_HOLE], 'cycle_time': 1.0, 'position': [1, 2], 'operation_margins': '48,28,48,28', 'rotation': -90},
 }
 
 

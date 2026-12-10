@@ -7,6 +7,7 @@ uint8 FAULT=4
 # Process types, used in supported_operations and capacity_keys
 uint8 DRILL_HOLE = 1
 uint8 INSPECTION = 2
+uint8 INSPECTION_2 = 7
 uint8 MOUNT_PCB = 3
 uint8 MOUNT_FUSE = 4
 uint8 UNLOAD_PHONE = 6

@@ -44,7 +44,7 @@
             "excutable_name": "loading_unload_station_controller",
             "namespace": "loading_unload_station",
             "operation_margins": "0,0,0,0",
-            "cycle_time": 3.0,
+            "cycle_time": 8.0,
             "required_signals": [
                 "tf_1",
                 "tf_2",
@@ -62,14 +62,14 @@
             "excutable_name": "pcb_robot_station_controller",
             "namespace": "pcb_robot_station",
             "operation_margins": "0,0,0,0",
-            "cycle_time": 3.0,
+            "cycle_time": 9.0,
             "required_signals": []
         },
         {
             "name": "FuseStationController",
             "excutable_name": "fuse_station_controller",
             "namespace": "fuse_station",
-            "cycle_time": 2.5,
+            "cycle_time": 4.0,
             "required_signals": [
                 "servo"
             ],
