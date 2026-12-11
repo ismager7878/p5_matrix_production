@@ -121,10 +121,10 @@ class StationTester(Node):
     def __init__(self) -> None:
         super().__init__('station_tester')
         self.declare_parameter('namespace', '')  # The station's readable namespace, as in /station/<namespace>/status
-        self.declare_parameter('csv_path', '')  # Empty = /home/ws/log/station_tests/<namespace>_<date>_<time>.csv
+        self.declare_parameter('csv_path', '')  # Empty = /home/ws/tests/station_tests/<namespace>_<date>_<time>.csv
         self.namespace = self.get_parameter('namespace').value.strip('/')
         self.csv_path = self.get_parameter('csv_path').value or \
-            f'/home/ws/log/station_tests/{self.namespace}_{datetime.datetime.now():%Y%m%d_%H%M%S}.csv'
+            f'/home/ws/tests/station_tests/{self.namespace}_{datetime.datetime.now():%Y%m%d_%H%M%S}.csv'
         self.pmc_connected = False
 
     def read_stations(self) -> dict[str, Station]:
